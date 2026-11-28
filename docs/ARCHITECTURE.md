@@ -1,280 +1,213 @@
 # stack-rot Architecture
 
-A walkthrough of every file in the project, what it does, and why it's built that way. Written for v0.1.
+A walkthrough of every file in the project, what it does, and why it's built that way. Updated for v0.2 (npm, Python, Go, Rust).
 
 ## Project layout
+
+```
 stack-rot/
-├── pyproject.toml          Package manifest (metadata, dependencies, entry point)
-├── README.md               Public-facing description
-├── LICENSE                 MIT license text
-├── CONTRIBUTING.md         Rules for rot-db entries and PRs
-├── CHANGELOG.md            Version history
-├── .gitignore              Files git should not track
-├── uv.lock                 Exact dependency versions (lockfile)
-├── .python-version         Python version pin for local dev
-├── docs/
-│   └── ARCHITECTURE.md     This file
-├── src/
-│   └── stack_rot/
-│       ├── init.py     Package marker (empty)
-│       ├── parsers.py      Reads package.json into Dependency objects
-│       ├── registry.py     Talks to npm registry, returns metadata
-│       ├── rotdb.py        Loads the curated rot database
-│       ├── rot-db.json     The curated database (8 entries)
-│       ├── scanner.py      Combines parser + rotdb + registry, returns findings
-│       ├── report.py       Renders findings to the terminal with colors
-│       └── cli.py          The stack-rot command entry point
-└── tests/
-├── init.py         Package marker
-├── test_parsers.py     9 tests for parsers.py
-├── test_rotdb.py       5 tests for rotdb.py
-└── fixtures/           Sample package.json files for testing
-├── sample-package.json
-└── real/           Real-world project manifests downloaded for smoke tests
+├── pyproject.toml              Package manifest (metadata, dependencies, entry point)
+├── README.md                   Public-facing description
+├── CONTRIBUTING.md             Rules for rot-db entries and PRs
+├── CHANGELOG.md                Version history
+├── uv.lock                     Exact dependency versions (lockfile)
+├── .github/workflows/ci.yml    Runs the tests on every push and PR
+├── docs/ARCHITECTURE.md        This file
+├── scripts/check_rotdb.py      Re-verifies rot-db entries against live sources
+├── src/stack_rot/
+│   ├── __init__.py             Exposes __version__
+│   ├── cli.py                  The stack-rot command
+│   ├── scanner.py              Decision logic: rot-db > registry > stale > healthy
+│   ├── report.py               Terminal output (rich) + health score
+│   ├── report_json.py          --format json output
+│   ├── rotdb.py                Loads and queries rot-db.json
+│   ├── rot-db.json             The curated database (46 entries, 4 ecosystems)
+│   ├── parsers/
+│   │   ├── __init__.py         Picks a parser by file name, finds manifests in a folder
+│   │   ├── base.py             Dependency dataclass, ManifestError
+│   │   ├── _toml.py            tomllib on 3.11+, tomli on 3.10
+│   │   ├── npm.py              package.json
+│   │   ├── python.py           requirements*.txt, pyproject.toml, Pipfile
+│   │   ├── go.py               go.mod
+│   │   └── rust.py             Cargo.toml
+│   └── registries/
+│       ├── __init__.py         Registry (router + cache), OfflineRegistry
+│       ├── base.py             RegistryInfo dataclass, date parsing
+│       ├── npm.py              registry.npmjs.org
+│       ├── pypi.py             pypi.org JSON API
+│       ├── golang.py           proxy.golang.org
+│       └── crates.py           crates.io API (rate limited)
+└── tests/                      81 tests, one file per module
+```
 
-## The source files, in dependency order
+## How a scan flows
 
-The modules build on each other. Reading them in this order makes the architecture clear.
+```
+manifest file ──► parser ──► [Dependency, ...] ──► scanner ──► [Finding, ...] ──► report
+                                                     │   ▲
+                                         rot-db.json ┘   └── registry (npm / PyPI / Go proxy / crates.io)
+```
 
-### `parsers.py` — input layer
-
-**Job:** Read a `package.json` file and return a list of `Dependency` objects.
-
-**Key things in this file:**
-
-- `Dependency` dataclass — a typed record with `name`, `version_spec`, `ecosystem`, `dep_type`. Frozen (immutable) to prevent accidental mutation.
-- `ManifestError` exception — raised when the file is missing or malformed. A custom exception type lets callers catch parsing failures specifically.
-- `parse_package_json(path)` — the public function. Reads the file, parses JSON, walks `dependencies` and `devDependencies` keys, returns a flat list.
-
-**Why it looks this way:**
-
-- Using a dataclass instead of a raw dict means future code gets type checking and IDE autocomplete. Costs nothing.
-- The `(data.get("dependencies") or {}).items()` pattern handles the case where the JSON has `"dependencies": null` or no `dependencies` key at all. Defensive.
-- `version_spec=str(version)` coerces non-string values to strings. Real-world `package.json` files sometimes have integers in version fields.
-
-**What's NOT in v0.1:**
-
-- Python parsing (`requirements.txt`) — coming in v0.2.
-- Workspace/monorepo handling — currently treats workspace packages as regular deps that fail to look up. Good enough for v0.1.
-- Peer/optional dependencies — ignored intentionally.
+1. `cli.py` decides which files to scan. A file path scans that file. A directory scans every supported manifest in it.
+2. `parsers/` turns each file into a list of `Dependency(name, version_spec, ecosystem, dep_type, is_local)`.
+3. `scanner.py` checks each dependency (8 at a time, in threads) and returns a `Finding` with a status.
+4. `report.py` or `report_json.py` prints the result. Exit code 1 if anything is dead or deprecated.
 
 ---
 
-### `registry.py` — network layer
+## parsers/ — input layer
 
-**Job:** Given a package name, ask npm's registry for metadata (latest version, last publish date, deprecation flag).
+**Job:** read a manifest, return a flat list of `Dependency` objects. Nothing else. No network.
 
-**Key things in this file:**
+**Why one module per ecosystem:** every format is different and has its own edge cases. Keeping them apart means a bug in the Cargo parser can't break npm, and each has its own test file.
 
-- `RegistryInfo` dataclass — typed record of what we learn about a package.
-- `Registry` class — wraps an HTTP client (`httpx`) with in-memory caching. Same package asked twice = one network call.
-- `fetch(package_name)` — the only public method we call from outside.
-- `_fetch_uncached()` — internal method that actually hits the network. Returns empty `RegistryInfo` on failure, never raises.
-- `_parse_registry_payload()` — pulls the three fields we care about (latest version, publish time, deprecation flag) from npm's giant JSON blob.
+### `npm.py`
+- Reads `dependencies` and `devDependencies`.
+- `workspace:*`, `file:`, `link:`, git URLs, tarball URLs and GitHub shorthand (`user/repo`) are marked `is_local=True`. These aren't on the npm registry, so asking npm about them gives false "unknown" results. In v0.1 Ghost's `@tryghost/*` workspace packages showed as unknown because of this.
+- npm aliases (`"foo": "npm:bar@^1"`) are resolved to the real package name `bar`.
 
-**Why it looks this way:**
+### `python.py`
+- **requirements.txt**: handles comments, line continuations (`\`), `-r` includes (with loop protection), `-e` editables, `--hash`, environment markers (`; python_version < "3.8"`), extras (`requests[socks]`), and `name @ url` direct references. File names with dev/test/lint/doc are tagged `dev`.
+- **pyproject.toml**: PEP 621 `[project]` dependencies and optional-dependencies, PEP 735 `[dependency-groups]`, uv's old `dev-dependencies`, and Poetry's `[tool.poetry]` tables. A package that lists itself with extras (`mypkg[test]`) is dropped.
+- **Pipfile**: `[packages]` and `[dev-packages]`. Same shape as Poetry tables, so they share `_poetry_table()`.
+- `normalize_name()` is PEP 503: `Flask_Script`, `flask.script` and `flask-script` are the same package on PyPI.
 
-- **In-memory cache** — a real project has 100-200 deps. Some appear twice across `dependencies` and `devDependencies`. Caching avoids redundant calls.
-- **httpx instead of requests** — modern async-capable HTTP library. We don't use async in v0.1 but the API is nicer and we'll need async for v0.3 when we add GitHub API calls in parallel.
-- **Defensive error handling** — if npm is slow, down, or returns weird data, we return an empty `RegistryInfo`. A dependency scanner that crashes on one network blip would be unusable.
-- **User-Agent header** — identifies us to npm. Good open-source citizenship; if our tool misbehaves, they can find us instead of just IP-blocking.
-- **`__enter__` / `__exit__`** — makes `Registry` work as a context manager (`with Registry() as r:`). Guarantees we close the HTTP connection cleanly.
+No `packaging` library dependency. One regex covers the PEP 508 name/extras/spec split we need. We only need the name to look it up; we don't resolve versions.
 
----
+### `go.py`
+- Reads `require` lines in both forms (`require x v1` and `require ( ... )` blocks).
+- `// indirect` deps are kept but tagged `indirect`.
+- `replace x => ./local/path` marks `x` as local. Kubernetes has 33 of these (its `staging/` modules).
 
-### `rotdb.py` — the curated database loader
+### `rust.py`
+- `[dependencies]`, `[dev-dependencies]`, `[build-dependencies]`, platform tables like `[target.'cfg(unix)'.dependencies]`, and `[workspace.dependencies]`.
+- Renamed crates (`yaml = { package = "serde_yaml" }`) are looked up by the real name.
+- `path` and `git` deps are local. `workspace = true` deps are real crates, version comes from the workspace.
 
-**Job:** Load `rot-db.json` and let other code query it by package name.
-
-**Key things in this file:**
-
-- `Status` type alias — restricts valid statuses to exactly five strings using `Literal`. Catches typos at lint time.
-- `RotEntry` dataclass — one entry from the JSON, as a typed Python object.
-- `RotDB` class — holds the entries in a dict keyed by `(ecosystem, name)`.
-- `RotDB.load_default()` — loads the bundled `rot-db.json` using `importlib.resources`.
-- `RotDB.from_json(raw)` — parses a JSON string into entries. Separate from `load_default()` so tests can use strings.
-- `lookup(name, ecosystem)` — returns an entry or `None`.
-
-**Why it looks this way:**
-
-- **`importlib.resources`** instead of `open("rot-db.json")` — when users `pip install stack-rot`, the file lives deep inside site-packages, not in their current directory. `importlib.resources` is the standard way to read files bundled with a Python package.
-- **Dict keyed by `(ecosystem, name)`** — currently we only have npm packages, but v0.2 adds Python, v0.4 Go, v0.5 Rust. A package named `requests` exists on both npm and PyPI. The tuple key handles that without re-architecture.
-- **Tuple instead of list for alternatives** — tuples are immutable, so once loaded, no code can accidentally mutate the alternatives list of a shared entry.
+### `_toml.py`
+`tomllib` is in the standard library from Python 3.11. We support 3.10, so on 3.10 we use `tomli` (same API, it's the project tomllib came from). That's the only new runtime dependency in v0.2, and only on 3.10.
 
 ---
 
-### `rot-db.json` — the curated database
+## registries/ — network layer
 
-**Job:** A JSON file containing the hand-verified list of abandoned/deprecated packages.
+**Job:** given a package name and ecosystem, return a `RegistryInfo`: latest version, last publish date, deprecated or not (and why), public URL.
 
-**Schema** (per entry):
+**`Registry` class (`__init__.py`)** is the only thing the scanner talks to:
+- routes `fetch(name, ecosystem)` to the right module,
+- caches results per `(ecosystem, name)` for one scan,
+- catches every network or JSON error and returns an empty `RegistryInfo`. A scanner that crashes because one request timed out is useless in CI.
+
+`OfflineRegistry` has the same `fetch()` method but never touches the network. Used by `--no-network`. Same interface = the scanner doesn't care which one it gets (duck typing).
+
+### What each registry can tell us
+
+| Ecosystem | Source | "Deprecated" signal we read |
+|---|---|---|
+| npm | `registry.npmjs.org/<name>` | `versions[latest].deprecated` message |
+| PyPI | `pypi.org/pypi/<name>/json` | `Development Status :: 7 - Inactive` classifier, latest release fully yanked, or a summary that starts with "Deprecated"/"Removed" |
+| Go | `proxy.golang.org/<module>/@latest` + `.mod` | `// Deprecated:` comment on the `module` line of the latest go.mod (official Go mechanism since 1.17) |
+| crates.io | `crates.io/api/v1/crates/<name>` | every version yanked, or latest version tagged `+deprecated` |
+
+Notes:
+- **Go module paths are case-encoded** on the proxy. `github.com/BurntSushi/toml` becomes `github.com/!burnt!sushi/toml`. See `escape_path()`.
+- **crates.io asks crawlers to stay at 1 request per second.** `crates.py` has a small lock-based rate limiter. A 120-crate workspace takes about 2 minutes. Slow but polite; getting the tool IP-blocked would be worse.
+- **The PyPI summary check is deliberately narrow.** It only matches when the summary *starts* with deprecated/removed/obsolete, or contains "(deprecated". "A tool to find deprecated API usage" is not flagged. Tested on FastAPI, Flask, Django, Poetry, Pipenv and Home Assistant manifests: zero false positives.
+
+---
+
+## scanner.py — the decision logic
+
+For each dependency, in this order:
+
+1. **Local / git / workspace dep?** → `skipped`. Never sent to a registry.
+2. **Curated rot-db entry?** → use it. Human-verified evidence beats automated flags.
+3. **Registry says not found?** → `unknown` (private or internal package).
+4. **Registry says deprecated?** → `deprecated`, with the registry's own message and URL.
+5. **`--stale-after N` given and no release in N years?** → `stale`.
+6. Otherwise → `healthy`.
+
+**Why stale is opt-in:** I tested `--stale-after 3` on Express and got 11 "stale" packages out of 44. Most of them are small, finished libraries that just don't need releases. That's exactly the gulp/grunt mistake from day 1 at scale. So stale is a hint you ask for, not a default verdict, and it doesn't fail the build.
+
+**Concurrency:** `scan()` uses a `ThreadPoolExecutor` with 8 workers. Network calls are I/O-bound, so threads help even with the GIL. Ghost (212 deps) went from ~15s to ~3s. `pool.map` keeps results in input order.
+
+---
+
+## rotdb.py and rot-db.json
+
+Schema 0.2 groups entries by ecosystem:
 
 ```json
-"package-name": {
-  "ecosystem": "npm",
-  "status": "dead | deprecated | stale",
-  "reason": "Why this package is flagged.",
-  "alternatives": ["replacement-1", "replacement-2"],
-  "evidence": "https://...",
-  "verified_by": "github-username",
-  "verified_date": "YYYY-MM-DD"
+{
+  "schema_version": "0.2",
+  "packages": {
+    "npm":    { "moment": { "status": "...", "reason": "...", "alternatives": [...], "evidence": "https://...", "verified_by": "...", "verified_date": "YYYY-MM-DD" } },
+    "pypi":   { "nose": { ... } },
+    "go":     { "github.com/golang/mock": { ... } },
+    "crates": { "failure": { ... } }
+  }
 }
 ```
 
-**Current contents (8 entries):** moment, request, node-sass, tslint, bower, coffee-script, phantomjs, phantomjs-prebuilt. Each verified against a primary source (maintainer announcement or npm deprecation flag).
+The loader still accepts the v0.1 flat format (each entry carries an `ecosystem` field), so old forks and tests keep working.
 
-**Why JSON not YAML or TOML:** every PR contributor knows JSON. Lower barrier than learning YAML's whitespace rules.
+Lookups are normalized per ecosystem: PyPI names by PEP 503, crates.io treats `-` and `_` as the same. npm and Go are exact.
 
----
+**Current contents (46):** 13 npm, 13 PyPI, 8 Go, 12 Rust. Every entry was checked on 2026-11-28 against a primary source: the maintainer's README notice, an archived GitHub repo, a registry deprecation flag, or a RustSec "unmaintained" advisory. Rust entries mostly come from RustSec because it's an existing, reviewed list of unmaintained crates.
 
-### `scanner.py` — the decision logic
-
-**Job:** Combine parser output + rotdb + registry into a list of `Finding` objects.
-
-**Key things in this file:**
-
-- `Finding` dataclass — the verdict for one dependency. Includes status, reason, alternatives, evidence URL, and `source` (where the verdict came from).
-- `scan(deps, rotdb, registry)` — public entry point. Loops over deps, evaluates each.
-- `_evaluate()` — the decision tree.
-
-**The decision tree, in priority order:**
-
-1. **Curated rot-db entry exists?** Use it. Human-verified data beats automated signals.
-2. **Registry says package is deprecated?** Flag as deprecated.
-3. **Registry says package not found?** Flag as unknown (likely a private/monorepo package).
-4. **Otherwise:** healthy.
-
-**Why precedence matters:** rot-db wins because we verified it ourselves with public evidence. Registry flag is second because it's automated but reliable. Healthy is the default.
-
-**What's NOT here:**
-
-- Last-publish-date scoring — v0.3.
-- GitHub commit activity — v0.3.
-- Community sentiment — v0.6.
-
-We don't guess. v0.1 only flags what we (or npm) explicitly know.
+`test_every_bundled_entry_follows_the_schema` enforces the CONTRIBUTING rules on every entry, so a bad PR fails CI.
 
 ---
 
-### `report.py` — output formatting
+## report.py and report_json.py
 
-**Job:** Take a list of `Finding` objects, print a colored terminal report.
-
-**Key things in this file:**
-
-- `render(manifest_path, findings)` — the only public function.
-- `_BUCKETS` constant — defines order (dead → deprecated → stale → unknown) and styling for each severity.
-- `_group()` — splits findings into buckets so we can print "ABANDONED (3 packages)" instead of mixing.
-- `_render_bucket()` — prints one severity group with name, version, reason, alternatives, evidence.
-- `_render_footer()` — the 0–10 health score. Excludes unknown packages from scoring. Caps below 10.0 if any problems exist.
-
-**Why it looks this way:**
-
-- **`rich` library** for colors — handles Windows terminal color codes properly, falls back to plain text when piped to files or CI logs, looks good in modern terminals. The standard tool for Python CLI output.
-- **Severity bucket order** — most-severe first because users scan top to bottom. Healthy is one summary line at the bottom because users don't want to scroll through 200 healthy packages.
-- **Score capping at 9.9** — a project with rot should never display 10/10. Avoids "math rounded up so they ignored the report" failures.
-- **Excluding unknowns from scoring** — Ghost's monorepo internals would otherwise pollute the score. We exclude them and note it transparently in the footer.
+- `report.py` prints buckets (abandoned → deprecated → stale → unknown), then a healthy count, a skipped count, and the score.
+- `health_score()` lives here and is shared with JSON output. Unknown and skipped don't count. Any problem caps the score at 9.9.
+- `report_json.py` prints one object with a `manifests` list; each has `path`, `health_score`, and every finding with status, reason, alternatives, evidence, latest version and last publish date. Meant for CI scripts and `jq`.
 
 ---
 
-### `cli.py` — the command entry point
+## cli.py
 
-**Job:** When someone types `stack-rot` in their terminal, this runs.
+```
+stack-rot [PATH] [--no-network] [--format text|json] [--stale-after YEARS] [--ignore NAME]... [--debug]
+```
 
-**Key things in this file:**
+- `PATH` is a file or directory, default is the current directory.
+- Renamed files still work by extension (`ghost.json`, `hugo-go.mod`, `bat-cargo.toml`), which is how the `tests/fixtures/real/` files are scanned.
+- `--ignore` drops a package from the scan (for when you've accepted the risk).
+- `--debug` shows the full traceback instead of a one-line error.
 
-- `@click.command()` — turns the `main` function into a CLI command.
-- `@click.argument("path")` — optional positional argument for which file to scan.
-- `@click.option("--no-network")` — flag to skip the registry, use only the curated database.
-- `@click.version_option()` — automatic `--version` flag.
-- `_resolve_manifest()` — figures out what file to scan based on the argument.
-- `_OfflineRegistry` — duck-typed stub for `--no-network`. Same interface as `Registry` but always returns "unknown".
-
-**Exit codes:**
-
-- `0` — clean scan, no problems
-- `1` — problems found (used by CI to fail the build)
-- `2` — error reading the manifest
-
-**Why it looks this way:**
-
-- **`click` instead of `argparse`** — `click` handles `--help` generation, type coercion, error messages, and decorators cleanly. Standard for modern Python CLIs.
-- **Exit codes follow Unix convention** — 0 is success, non-zero is failure. CI systems and shell pipes rely on this.
-- **`_OfflineRegistry` as a stub** — same interface as the real one. The scanner code doesn't have to know which one it's using. This is called "duck typing": if it acts like a registry, it is one.
+Exit codes: `0` clean, `1` dead or deprecated found, `2` error.
 
 ---
 
-## The non-code files
+## scripts/check_rotdb.py
 
-### `pyproject.toml` — the package manifest
-
-What it declares:
-- Package name (`stack-rot`), version, description, license
-- Python version requirement (`>=3.10`)
-- Runtime dependencies (`click`, `httpx`, `rich`)
-- Dev dependencies (`pytest`, `pytest-asyncio`)
-- Entry point: `stack-rot = "stack_rot.cli:main"` — this is what makes the `stack-rot` shell command point to our `main()` function
-- Bundled data: `rot-db.json` is included in the built wheel
-- PyPI classifiers (Python versions, license, topic, dev status)
-- URLs (homepage, repository, issues)
-
-**Why pyproject.toml not setup.py:** pyproject.toml is the modern Python packaging standard (PEP 621). setup.py is legacy.
-
-### `uv.lock` — the lockfile
-
-Auto-generated by `uv sync`. Records the exact version of every dependency (including transitive ones — e.g. `httpx` requires `httpcore` which requires `h11`). Committed to git so contributors get identical installs.
-
-### `.gitignore` — files git ignores
-
-Tells git not to track:
-- `.venv/` (virtual environment, hundreds of MB)
-- `__pycache__/`, `*.pyc` (Python bytecode)
-- `dist/`, `build/`, `*.egg-info/` (build artifacts)
-- `.pytest_cache/` (test runner cache)
-- `.vscode/`, `.idea/` (editor configs)
-
-### `LICENSE` — MIT license
-
-Most permissive open-source license. Lets anyone use, modify, distribute, including commercially, with attribution.
-
-### `README.md`, `CONTRIBUTING.md`, `CHANGELOG.md`
-
-User-facing docs. README is what visitors read first. CONTRIBUTING tells PR authors the rules. CHANGELOG documents what shipped in each version.
+Re-checks every rot-db entry: does the evidence URL still respond, and does the package still exist on its registry? Run it every few months. If a "dead" package suddenly has a new release, the entry needs a second look (the gulp/grunt lesson).
 
 ---
 
-## The tests
+## Tests
 
-### `tests/test_parsers.py` — 9 tests
+| File | Covers |
+|---|---|
+| `test_parsers.py` | package.json, local specs, npm aliases |
+| `test_parsers_python.py` | requirements.txt, pyproject (PEP 621, PEP 735, Poetry), Pipfile |
+| `test_parsers_go.py` | require forms, indirect, local replace |
+| `test_parsers_rust.py` | all sections, renames, path/git, workspace |
+| `test_registries.py` | payload parsing per registry, routing, caching, network failures (uses `httpx.MockTransport`, no real network) |
+| `test_scanner.py` | precedence, normalization, stale, skipped, ordering |
+| `test_rotdb.py` | loading, both schemas, normalization, schema rules on every entry |
+| `test_cli.py` | exit codes, directory scans, JSON output, `--ignore` |
 
-Covers: parsing runtime deps, dev deps, missing sections, null sections, malformed JSON, missing files, non-object roots, non-string version coercion.
-
-### `tests/test_rotdb.py` — 5 tests
-
-Covers: loading the default bundled DB, lookup returns None for unknown packages, ecosystem scoping (npm vs pypi), alternatives are tuples not lists, default DB entries have all required fields.
-
-### `tests/fixtures/`
-
-Sample input files. `sample-package.json` is a controlled test case. `real/` contains downloaded `package.json` files from real projects (Ghost, Strapi, etc.) used for end-to-end smoke testing.
-
----
-
-## Why this many small files instead of one big one
-
-Three reasons:
-
-1. **Each file does one thing.** Easier to reason about, easier to test, easier for new contributors to navigate.
-2. **Future versions add features without growing existing files.** v0.2's Python parser goes in `parsers.py` alongside the npm one. v0.3's GitHub API client goes alongside `registry.py`. The current files don't need to grow.
-3. **Tests stay focused.** Each test file targets one source file. When a test fails, you know which module to look at.
-
-This is standard Python project layout. Django, Flask, requests, FastAPI all follow this pattern at different scales.
+`tests/fixtures/real/` holds manifests downloaded from real projects (Ghost, Strapi, Express, FastAPI, Flask, Django, Poetry, Pipenv, Home Assistant, Kubernetes, Hugo, Prometheus, ripgrep, bat, cargo) for smoke testing with live registries.
 
 ---
 
-## Dependencies — why these three?
+## Dependencies
 
-- **`click`** — CLI framework. Handles arg parsing, `--help`, error messages, exit codes. Used by Flask, pip, and thousands of other Python CLIs.
-- **`httpx`** — HTTP client. Modern, async-capable, friendlier API than `requests`. We'll need async in v0.3.
-- **`rich`** — terminal colors and formatting. Handles Windows correctly, falls back gracefully to plain text in non-TTY environments. Used by pip, poetry, and most modern Python CLIs.
-
-Three dependencies. No more. The project plan rule was "prefer standard library over dependencies" — we used the standard library for JSON parsing, file reading, dataclasses, and type hints. We only reached for third-party libraries where they genuinely saved real work.
+- **click** — CLI framework.
+- **httpx** — HTTP client. `MockTransport` makes registry tests easy without a network.
+- **rich** — terminal colors, falls back to plain text in CI logs.
+- **tomli** — only on Python 3.10, for reading TOML.
