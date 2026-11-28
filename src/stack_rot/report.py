@@ -1,8 +1,8 @@
 """Render scan findings to the terminal using rich.
 
-Output format (from the v0.1 plan):
+Output format:
 
-    📦 stack-rot v0.1 — scanning ./package.json
+    📦 stack-rot v0.2.0 — scanning ./package.json
 
     🪦 ABANDONED (3 packages):
       ❌ moment ^2.29.4
@@ -23,6 +23,7 @@ from pathlib import Path
 from rich.console import Console
 from rich.text import Text
 
+from stack_rot import __version__
 from stack_rot.scanner import Finding
 
 
@@ -39,6 +40,7 @@ def render(
     manifest_path: Path,
     findings: list[Finding],
     console: Console | None = None,
+    offline: bool = False,
 ) -> None:
     """Print a human-readable report for the given findings."""
     console = console or Console()
@@ -47,7 +49,7 @@ def render(
     console.print(
         Text.assemble(
             ("📦 stack-rot ", "bold cyan"),
-            ("v0.1", "dim"),
+            (f"v{__version__}", "dim"),
             (" — scanning ", "white"),
             (str(manifest_path), "bold"),
         )
@@ -74,7 +76,16 @@ def render(
         console.print(f"[green]✅ HEALTHY ({healthy_count} {word})[/green]")
         console.print()
 
+    skipped = len(grouped.get("skipped", []))
+    if skipped:
+        word = "package" if skipped == 1 else "packages"
+        console.print(f"[dim]⏭  SKIPPED ({skipped} local, git or workspace {word})[/dim]")
+        console.print()
+
     _render_footer(console, findings)
+    if offline:
+        console.print("[dim]   --no-network: only the curated rot-db was checked.[/dim]")
+        console.print()
 
 
 def _group(findings: list[Finding]) -> dict[str, list[Finding]]:
@@ -107,30 +118,37 @@ def _render_bucket(
         console.print()
 
 
-def _render_footer(console: Console, findings: list[Finding]) -> None:
-    # Exclude "unknown" from scoring: these are typically monorepo or private
-    # packages that npm has never heard of, not actual rot.
-    scored = [f for f in findings if f.status != "unknown"]
+def health_score(findings: list[Finding]) -> tuple[float | None, int, int]:
+    """Return (score out of 10, healthy count, scored count).
+
+    unknown and skipped are monorepo, private or local packages, not rot,
+    so they don't count. Score is None when nothing was scored.
+    """
+    scored = [f for f in findings if f.status not in ("unknown", "skipped")]
     total = len(scored)
     if total == 0:
-        return
+        return None, 0, 0
 
     healthy = sum(1 for f in scored if f.status == "healthy")
-    problems = total - healthy
-
-    raw_score = 10 * healthy / total
-    score = round(raw_score, 1)
+    score = round(10 * healthy / total, 1)
     # A project with any problems should never display a perfect 10.0.
-    if problems > 0 and score >= 10.0:
+    if healthy < total and score >= 10.0:
         score = 9.9
+    return score, healthy, total
+
+
+def _render_footer(console: Console, findings: list[Finding]) -> None:
+    score, healthy, total = health_score(findings)
+    if score is None:
+        return
 
     console.print("─" * 40)
     color = "green" if score >= 8 else "yellow" if score >= 5 else "red"
     score_str = f"{score:.1f}" if score < 10 else "10"
     console.print(f"[bold]📊 Project health:[/bold] [{color}]{score_str}/10[/{color}]")
     summary = f"{healthy}/{total} dependencies are healthy"
-    if len(findings) != total:
-        skipped = len(findings) - total
-        summary += f" ({skipped} unknown packages excluded)"
+    unknown = sum(1 for f in findings if f.status == "unknown")
+    if unknown:
+        summary += f" ({unknown} unknown packages excluded)"
     console.print(f"[dim]   {summary}.[/dim]")
     console.print()

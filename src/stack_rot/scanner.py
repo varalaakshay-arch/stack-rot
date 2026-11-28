@@ -1,23 +1,31 @@
 """Scan dependencies against the rot DB and registry signals.
 
-For each dependency, produce a Finding describing its health. The order
-of precedence:
+For each dependency, produce a Finding describing its health. Order of
+precedence:
 
-  1. Curated entry in rot-db.json wins (it has human-verified evidence)
-  2. Otherwise, npm's deprecation flag wins
-  3. Otherwise, package looks healthy
-
-v0.1 does not do automated abandonment detection from last-publish dates
-or commit activity. That arrives in v0.3.
+  1. Local, path, git and workspace deps are skipped (no registry to ask)
+  2. Curated entry in rot-db.json wins (human-verified evidence)
+  3. Otherwise, the registry's own deprecation signal wins
+  4. Otherwise, optionally flag as stale if nothing was released in N years
+  5. Otherwise, the package looks healthy
 """
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from datetime import datetime, timezone
+from typing import Protocol
 
 from stack_rot.parsers import Dependency
-from stack_rot.registry import Registry, RegistryInfo
+from stack_rot.registries import RegistryInfo
 from stack_rot.rotdb import RotDB, RotEntry
+
+MAX_WORKERS = 8
+
+
+class _Registry(Protocol):
+    def fetch(self, name: str, ecosystem: str = ...) -> RegistryInfo: ...
 
 
 @dataclass(frozen=True)
@@ -30,45 +38,76 @@ class Finding:
     alternatives: tuple[str, ...]
     evidence: str | None
     source: str
+    latest_version: str | None = None
+    last_published: datetime | None = None
 
 
 def scan(
     dependencies: list[Dependency],
     rotdb: RotDB,
-    registry: Registry,
+    registry: _Registry,
+    stale_after_years: float | None = None,
+    now: datetime | None = None,
 ) -> list[Finding]:
-    """Evaluate each dependency. Returns one Finding per dependency."""
-    findings: list[Finding] = []
-    for dep in dependencies:
-        findings.append(_evaluate(dep, rotdb, registry))
-    return findings
+    """Evaluate each dependency. Returns one Finding per dependency, same order."""
+    now = now or datetime.now(timezone.utc)
+
+    def evaluate(dep: Dependency) -> Finding:
+        return _evaluate(dep, rotdb, registry, stale_after_years, now)
+
+    if len(dependencies) <= 1:
+        return [evaluate(d) for d in dependencies]
+    with ThreadPoolExecutor(max_workers=MAX_WORKERS) as pool:
+        return list(pool.map(evaluate, dependencies))
 
 
 def _evaluate(
     dep: Dependency,
     rotdb: RotDB,
-    registry: Registry,
+    registry: _Registry,
+    stale_after_years: float | None,
+    now: datetime,
 ) -> Finding:
-    # 1. Curated rot-db entry wins
+    if dep.is_local:
+        return Finding(dep, "skipped", "Local, git or workspace dependency.", (), None, "none")
+
     entry = rotdb.lookup(dep.name, dep.ecosystem)
     if entry is not None:
         return _from_rotdb(dep, entry)
 
-    # 2. Registry signal
-    info = registry.fetch(dep.name)
+    info = registry.fetch(dep.name, dep.ecosystem)
     if info.not_found:
+        return Finding(dep, "unknown", "Package not found on registry.", (), None, "registry")
+
+    if info.is_deprecated:
         return Finding(
             dependency=dep,
-            status="unknown",
-            reason="Package not found on registry.",
+            status="deprecated",
+            reason=info.deprecation_message or "Package marked deprecated on registry.",
             alternatives=(),
-            evidence=None,
+            evidence=info.url,
             source="registry",
+            latest_version=info.latest_version,
+            last_published=info.last_published,
         )
-    if info.is_deprecated:
-        return _from_registry_deprecation(dep, info)
 
-    # 3. Healthy by default
+    if stale_after_years is not None and info.last_published is not None:
+        age_years = (now - info.last_published).days / 365.25
+        if age_years >= stale_after_years:
+            return Finding(
+                dependency=dep,
+                status="stale",
+                reason=(
+                    f"No release since {info.last_published:%Y-%m-%d} "
+                    f"({age_years:.1f} years). Check if it is still maintained."
+                ),
+                alternatives=(),
+                evidence=info.url,
+                source="registry",
+                latest_version=info.latest_version,
+                last_published=info.last_published,
+            )
+
     return Finding(
         dependency=dep,
         status="healthy",
@@ -76,6 +115,8 @@ def _evaluate(
         alternatives=(),
         evidence=None,
         source="none",
+        latest_version=info.latest_version,
+        last_published=info.last_published,
     )
 
 
@@ -87,16 +128,4 @@ def _from_rotdb(dep: Dependency, entry: RotEntry) -> Finding:
         alternatives=entry.alternatives,
         evidence=entry.evidence,
         source="rot-db",
-    )
-
-
-def _from_registry_deprecation(dep: Dependency, info: RegistryInfo) -> Finding:
-    message = info.deprecation_message or "Package marked deprecated on registry."
-    return Finding(
-        dependency=dep,
-        status="deprecated",
-        reason=message,
-        alternatives=(),
-        evidence=f"https://www.npmjs.com/package/{dep.name}",
-        source="registry",
     )
