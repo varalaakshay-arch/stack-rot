@@ -5,6 +5,7 @@ set -u
 args=("$SR_PATH")
 [ "${SR_DEEP:-false}" = "true" ] && args+=(--deep)
 [ -n "${SR_STALE:-}" ] && args+=(--stale-after "$SR_STALE")
+[ "${SR_ARCHIVED:-false}" = "true" ] && args+=(--check-archived)
 read -r -a ignores <<< "${SR_IGNORE:-}"
 for name in "${ignores[@]}"; do
   args+=(--ignore "$name")

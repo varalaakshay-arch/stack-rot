@@ -5,6 +5,7 @@ from __future__ import annotations
 from rich.console import Console
 
 from stack_rot.parsers import Dependency
+from stack_rot.registries.github import parse_github_repo
 from stack_rot.rotdb import RotDB
 from stack_rot.scanner import scan
 
@@ -45,10 +46,15 @@ def explain(name: str, ecosystem: str | None, rotdb: RotDB, registry, offline: b
                 "last_published": info.last_published.date().isoformat() if info.last_published else None,
                 "registry_deprecation": info.deprecation_message,
                 "registry_url": info.url,
-                "repository": info.repository,
+                "repository": _pretty_repo(info.repository),
             }
         )
     return answers
+
+
+def _pretty_repo(url: str | None) -> str | None:
+    parsed = parse_github_repo(url)
+    return f"https://github.com/{parsed[0]}/{parsed[1]}" if parsed else url
 
 
 def _guess(name: str) -> list[str]:

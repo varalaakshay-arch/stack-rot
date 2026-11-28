@@ -8,6 +8,7 @@ Usage:
     stack-rot --format json           # machine-readable output for CI
     stack-rot --stale-after 3         # also flag packages with no release in 3 years
     stack-rot --deep                  # also scan everything in the lockfile
+    stack-rot --check-archived        # also flag packages whose GitHub repo is archived
     stack-rot why moment              # explain the verdict for one package
 """
 
@@ -27,6 +28,7 @@ from stack_rot.parsers import (
     parse_manifest,
 )
 from stack_rot.registries import DiskCache, OfflineRegistry, Registry
+from stack_rot.registries.github import GitHubChecker
 from stack_rot.report import render
 from stack_rot.report_json import render_json
 from stack_rot.report_markdown import render_markdown
@@ -91,6 +93,12 @@ def main() -> None:
     help="Also scan indirect dependencies from the lockfile (package-lock.json, poetry.lock, uv.lock, Pipfile.lock, Cargo.lock).",
 )
 @click.option(
+    "--check-archived",
+    is_flag=True,
+    default=False,
+    help="Also flag packages whose GitHub repo is archived. Set GITHUB_TOKEN for more than 60 lookups an hour.",
+)
+@click.option(
     "--no-cache",
     is_flag=True,
     default=False,
@@ -104,6 +112,7 @@ def scan_command(
     stale_after: float | None,
     ignore: tuple[str, ...],
     deep: bool,
+    check_archived: bool,
     no_cache: bool,
     debug: bool,
 ) -> None:
@@ -113,7 +122,7 @@ def scan_command(
     package.json, requirements*.txt, pyproject.toml, Pipfile, go.mod, Cargo.toml.
     """
     try:
-        code = _run(path, no_network, output_format, stale_after, set(ignore), deep, not no_cache)
+        code = _run(path, no_network, output_format, stale_after, set(ignore), deep, not no_cache, check_archived)
     except ManifestError as exc:
         click.echo(f"error: {exc}", err=True)
         code = 2
@@ -165,6 +174,7 @@ def _run(
     ignore: set[str],
     deep: bool = False,
     use_cache: bool = True,
+    check_archived: bool = False,
 ) -> int:
     manifests = _resolve_manifests(path or Path.cwd())
     if not manifests:
@@ -175,10 +185,17 @@ def _run(
     rotdb = RotDB.load_default()
     results: list[tuple[Path, list[Finding]]] = []
 
+    cache = DiskCache() if use_cache and not no_network else None
     if no_network:
         registry = OfflineRegistry()
     else:
-        registry = Registry(cache=DiskCache() if use_cache else None)
+        registry = Registry(cache=cache)
+
+    checker = None
+    if check_archived and not no_network:
+        checker = GitHubChecker(cache=cache)
+        if not checker.has_token and output_format == "text":
+            click.echo("note: no GITHUB_TOKEN set, GitHub allows 60 repo lookups an hour.", err=True)
     with registry as reg:
         for manifest in manifests:
             deps = parse_manifest(manifest)
@@ -188,7 +205,19 @@ def _run(
                 deps = merge_lockfile(deps, parse_manifest(lockfile))
                 label = Path(f"{manifest} + {lockfile.name}")
             deps = [d for d in deps if d.name not in ignore]
-            results.append((label, scan(deps, rotdb, reg, stale_after_years=stale_after)))
+            results.append(
+                (label, scan(deps, rotdb, reg, stale_after_years=stale_after, repo_checker=checker))
+            )
+
+    if checker is not None:
+        if cache is not None:
+            cache.save()
+        checker.close()
+        if checker.rate_limited:
+            click.echo(
+                "warning: hit GitHub's rate limit, some repos were not checked. Set GITHUB_TOKEN.",
+                err=True,
+            )
 
     if output_format == "json":
         click.echo(render_json(results))

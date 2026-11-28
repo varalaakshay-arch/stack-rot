@@ -49,6 +49,8 @@ class DiskCache:
             entry = self._entries.get(f"{ecosystem}:{name}")
         if not entry or time.time() - entry.get("saved_at", 0) > self.ttl:
             return None
+        if "info" not in entry:
+            return None
         try:
             return _from_dict(entry["info"])
         except (KeyError, TypeError, ValueError):
@@ -60,6 +62,20 @@ class DiskCache:
             return
         with self._lock:
             self._entries[f"{ecosystem}:{name}"] = {"saved_at": time.time(), "info": _to_dict(info)}
+            self._dirty = True
+
+    def get_raw(self, kind: str, key: str) -> dict | None:
+        """Plain dict entries, for things that aren't RegistryInfo (e.g. GitHub repo data)."""
+        with self._lock:
+            entry = self._entries.get(f"{kind}:{key}")
+        if not entry or time.time() - entry.get("saved_at", 0) > self.ttl:
+            return None
+        raw = entry.get("raw")
+        return raw if isinstance(raw, dict) else None
+
+    def put_raw(self, kind: str, key: str, value: dict) -> None:
+        with self._lock:
+            self._entries[f"{kind}:{key}"] = {"saved_at": time.time(), "raw": value}
             self._dirty = True
 
     def save(self) -> None:

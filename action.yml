@@ -18,6 +18,12 @@ inputs:
   ignore:
     description: Space-separated package names to leave out.
     default: ""
+  check-archived:
+    description: Also flag packages whose GitHub repo is archived. Uses github-token.
+    default: "false"
+  github-token:
+    description: Token for GitHub API lookups (--check-archived). The job's own token is enough.
+    default: ${{ github.token }}
   fail-on-findings:
     description: Fail the job when a direct dependency is dead or deprecated.
     default: "true"
@@ -66,4 +72,6 @@ runs:
         SR_STALE: ${{ inputs.stale-after }}
         SR_IGNORE: ${{ inputs.ignore }}
         SR_FAIL: ${{ inputs.fail-on-findings }}
+        SR_ARCHIVED: ${{ inputs.check-archived }}
+        GITHUB_TOKEN: ${{ inputs.github-token }}
       run: bash "$GITHUB_ACTION_PATH/scripts/action_scan.sh"

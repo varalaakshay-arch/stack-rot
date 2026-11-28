@@ -6,8 +6,10 @@ precedence:
   1. Local, path, git and workspace deps are skipped (no registry to ask)
   2. Curated entry in rot-db.json wins (human-verified evidence)
   3. Otherwise, the registry's own deprecation signal wins
-  4. Otherwise, optionally flag as stale if nothing was released in N years
-  5. Otherwise, the package looks healthy
+  4. Optionally (--check-archived): the source repo on GitHub is archived
+     and there's been no release for a year
+  5. Optionally (--stale-after): nothing was released in N years
+  6. Otherwise, the package looks healthy
 """
 
 from __future__ import annotations
@@ -23,9 +25,17 @@ from stack_rot.rotdb import RotDB, RotEntry
 
 MAX_WORKERS = 8
 
+# an archived repo with a fresh release usually means the code moved
+# somewhere else (a monorepo, a new org), not that it's dead
+ARCHIVED_QUIET_DAYS = 365
+
 
 class _Registry(Protocol):
     def fetch(self, name: str, ecosystem: str = ...) -> RegistryInfo: ...
+
+
+class _RepoChecker(Protocol):
+    def check(self, repository_url: str | None): ...
 
 
 @dataclass(frozen=True)
@@ -48,12 +58,13 @@ def scan(
     registry: _Registry,
     stale_after_years: float | None = None,
     now: datetime | None = None,
+    repo_checker: _RepoChecker | None = None,
 ) -> list[Finding]:
     """Evaluate each dependency. Returns one Finding per dependency, same order."""
     now = now or datetime.now(timezone.utc)
 
     def evaluate(dep: Dependency) -> Finding:
-        return _evaluate(dep, rotdb, registry, stale_after_years, now)
+        return _evaluate(dep, rotdb, registry, stale_after_years, now, repo_checker)
 
     if len(dependencies) <= 1:
         return [evaluate(d) for d in dependencies]
@@ -67,6 +78,7 @@ def _evaluate(
     registry: _Registry,
     stale_after_years: float | None,
     now: datetime,
+    repo_checker: _RepoChecker | None = None,
 ) -> Finding:
     if dep.is_local:
         return Finding(dep, "skipped", "Local, git or workspace dependency.", (), None, "none")
@@ -104,6 +116,22 @@ def _evaluate(
             latest_version=info.latest_version,
             last_published=info.last_published,
         )
+
+    if repo_checker is not None and info.repository:
+        repo = repo_checker.check(info.repository)
+        quiet = info.last_published is None or (now - info.last_published).days >= ARCHIVED_QUIET_DAYS
+        if repo is not None and repo.archived and quiet:
+            last = f" Last release {info.last_published:%Y-%m-%d}." if info.last_published else ""
+            return Finding(
+                dependency=dep,
+                status="dead",
+                reason=f"Source repo github.com/{repo.owner}/{repo.repo} is archived (read-only).{last}",
+                alternatives=(),
+                evidence=repo.url,
+                source="github",
+                latest_version=info.latest_version,
+                last_published=info.last_published,
+            )
 
     if stale_after_years is not None and info.last_published is not None:
         age_years = (now - info.last_published).days / 365.25
