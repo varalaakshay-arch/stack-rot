@@ -79,6 +79,20 @@ def _evaluate(
     if info.not_found:
         return Finding(dep, "unknown", "Package not found on registry.", (), None, "registry")
 
+    locked = dep.locked_version
+    if locked and locked in info.bad_versions and not info.is_deprecated:
+        upgrade = f" Latest is {info.latest_version}." if info.latest_version else ""
+        return Finding(
+            dependency=dep,
+            status="deprecated",
+            reason=f"Installed version {locked} is {_as_sentence(info.bad_versions[locked])}{upgrade}",
+            alternatives=(),
+            evidence=info.url,
+            source="registry",
+            latest_version=info.latest_version,
+            last_published=info.last_published,
+        )
+
     if info.is_deprecated:
         return Finding(
             dependency=dep,
@@ -118,6 +132,13 @@ def _evaluate(
         latest_version=info.latest_version,
         last_published=info.last_published,
     )
+
+
+def _as_sentence(text: str) -> str:
+    text = text.strip()
+    if text.lower().startswith(("yanked", "deprecated")):
+        return text if text.endswith(".") else text + "."
+    return "deprecated: " + (text if text.endswith(".") else text + ".")
 
 
 def _from_rotdb(dep: Dependency, entry: RotEntry) -> Finding:

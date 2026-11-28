@@ -59,3 +59,27 @@ def _make(key: str, value, dep_type: str) -> Dependency:
     else:
         spec = str(value.get("version", "*"))
     return Dependency(name, spec, "crates", dep_type, is_local=is_local)
+
+
+def parse_cargo_lock(path: Path) -> list[Dependency]:
+    """Parse Cargo.lock. Every crate in the build, with its exact version.
+
+    Crates without a registry source are the workspace's own crates or
+    path/git deps, so they are marked local.
+    """
+    data = load_toml(path)
+    deps: list[Dependency] = []
+    for pkg in data.get("package") or []:
+        source = pkg.get("source") or ""
+        version = str(pkg.get("version", "*"))
+        deps.append(
+            Dependency(
+                name=pkg["name"],
+                version_spec=version,
+                ecosystem="crates",
+                dep_type="runtime",
+                is_local=not source.startswith("registry+"),
+                locked_version=version,
+            )
+        )
+    return deps

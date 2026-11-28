@@ -105,8 +105,10 @@ def _render_bucket(
     word = "package" if len(items) == 1 else "packages"
     console.print(f"[bold {color}]{emoji} {label} ({len(items)} {word}):[/bold {color}]")
     for f in items:
+        version = f.dependency.locked_version or f.dependency.version_spec
+        via = " [dim](transitive)[/dim]" if f.dependency.dep_type == "transitive" else ""
         console.print(
-            f"  [bold {color}]❌ {f.dependency.name}[/bold {color}] [dim]{f.dependency.version_spec}[/dim]"
+            f"  [bold {color}]❌ {f.dependency.name}[/bold {color}] [dim]{version}[/dim]{via}"
         )
         if f.reason:
             console.print(f"     [white]→ {f.reason}[/white]")

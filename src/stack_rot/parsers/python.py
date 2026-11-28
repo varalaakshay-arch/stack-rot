@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 
@@ -178,3 +179,55 @@ def _poetry_table(table: dict | None, dep_type: str) -> list[Dependency]:
             spec = str(value)
         deps.append(Dependency(name, spec, "pypi", dep_type, is_local=is_local))
     return deps
+
+
+def parse_poetry_lock(path: Path) -> list[Dependency]:
+    """Parse poetry.lock. Packages from a path, git or url source are local."""
+    data = load_toml(path)
+    deps: list[Dependency] = []
+    for pkg in data.get("package") or []:
+        source = (pkg.get("source") or {}).get("type")
+        groups = pkg.get("groups") or []
+        dep_type = "runtime" if not groups or "main" in groups else "dev"
+        deps.append(_locked(pkg["name"], str(pkg.get("version", "*")), dep_type, source in ("directory", "file", "git", "url")))
+    return deps
+
+
+def parse_uv_lock(path: Path) -> list[Dependency]:
+    """Parse uv.lock. Only packages with a registry source are looked up."""
+    data = load_toml(path)
+    deps: list[Dependency] = []
+    for pkg in data.get("package") or []:
+        source = pkg.get("source") or {}
+        deps.append(_locked(pkg["name"], str(pkg.get("version", "*")), "runtime", "registry" not in source))
+    return deps
+
+
+def parse_pipfile_lock(path: Path) -> list[Dependency]:
+    """Parse Pipfile.lock (JSON, "default" and "develop" sections)."""
+    if not path.exists():
+        raise ManifestError(f"No such file: {path}")
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as e:
+        raise ManifestError(f"Invalid JSON in {path}: {e}") from e
+
+    deps: list[Dependency] = []
+    for section, dep_type in (("default", "runtime"), ("develop", "dev")):
+        for name, info in (data.get(section) or {}).items():
+            info = info or {}
+            is_local = any(k in info for k in ("path", "git", "file", "editable"))
+            version = str(info.get("version", "*")).lstrip("=")
+            deps.append(_locked(name, version, dep_type, is_local))
+    return deps
+
+
+def _locked(name: str, version: str, dep_type: str, is_local: bool) -> Dependency:
+    return Dependency(
+        name=name,
+        version_spec=version,
+        ecosystem="pypi",
+        dep_type=dep_type,
+        is_local=is_local,
+        locked_version=None if is_local else version,
+    )

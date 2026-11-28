@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
 
@@ -17,6 +17,9 @@ class RegistryInfo:
         deprecation_message: Text explaining the deprecation, if any.
         not_found: True if the package does not exist on the registry.
         url: Public page for the package. Used as evidence in the report.
+        bad_versions: Specific versions that were deprecated or yanked, with the
+            reason. Only useful when a lockfile tells us the exact version.
+        repository: Source repo URL from the registry metadata, if any.
     """
 
     name: str
@@ -26,6 +29,8 @@ class RegistryInfo:
     deprecation_message: str | None = None
     not_found: bool = False
     url: str | None = None
+    bad_versions: dict[str, str] = field(default_factory=dict)
+    repository: str | None = None
 
 
 def parse_time(value: str | None) -> datetime | None:

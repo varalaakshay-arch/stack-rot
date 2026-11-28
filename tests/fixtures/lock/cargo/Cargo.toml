@@ -1,0 +1,8 @@
+[package]
+name="lockdemo"
+version="0.1.0"
+edition="2021"
+[dependencies]
+failure="0.1"
+atty="0.2"
+serde_yaml="0.9"

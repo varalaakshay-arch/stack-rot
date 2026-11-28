@@ -1,0 +1,6 @@
+[packages]
+requests = "*"
+mylib = { editable = true, path = "." }
+
+[dev-packages]
+pytest = "*"

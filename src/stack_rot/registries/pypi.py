@@ -47,6 +47,12 @@ def parse_payload(name: str, data: dict) -> RegistryInfo:
     elif _DEAD_SUMMARY.search(summary):
         message = f"PyPI summary: {summary}"
 
+    bad_versions: dict[str, str] = {}
+    for version, release_files in (data.get("releases") or {}).items():
+        if release_files and all(f.get("yanked") for f in release_files):
+            reason = next((f.get("yanked_reason") for f in release_files if f.get("yanked_reason")), None)
+            bad_versions[version] = "yanked" + (f": {reason}" if reason else "")
+
     return RegistryInfo(
         name=name,
         latest_version=latest,
@@ -54,4 +60,19 @@ def parse_payload(name: str, data: dict) -> RegistryInfo:
         is_deprecated=message is not None,
         deprecation_message=message,
         url=f"https://pypi.org/project/{name}/",
+        bad_versions=bad_versions,
+        repository=_repo_url(info),
     )
+
+
+def _repo_url(info: dict) -> str | None:
+    """First link that looks like a source repo. Falls back to home_page."""
+    urls = list((info.get("project_urls") or {}).items())
+    for label, url in urls:
+        if label.lower() in ("source", "source code", "repository", "code", "github"):
+            return url
+    for _label, url in urls:
+        if url and ("github.com/" in url or "gitlab.com/" in url):
+            return url
+    home = info.get("home_page") or ""
+    return home if "github.com/" in home else None

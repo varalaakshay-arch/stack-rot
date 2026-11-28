@@ -23,11 +23,13 @@ def parse_payload(name: str, data: dict) -> RegistryInfo:
     latest = (data.get("dist-tags") or {}).get("latest")
     last_published = parse_time((data.get("time") or {}).get(latest)) if latest else None
 
-    message: str | None = None
-    if latest:
-        deprecated = ((data.get("versions") or {}).get(latest) or {}).get("deprecated")
-        if deprecated:
-            message = deprecated if isinstance(deprecated, str) else "deprecated"
+    versions = data.get("versions") or {}
+    bad_versions = {
+        version: (info.get("deprecated") if isinstance(info.get("deprecated"), str) else "deprecated")
+        for version, info in versions.items()
+        if isinstance(info, dict) and info.get("deprecated")
+    }
+    message = bad_versions.get(latest) if latest else None
 
     return RegistryInfo(
         name=name,
@@ -36,4 +38,12 @@ def parse_payload(name: str, data: dict) -> RegistryInfo:
         is_deprecated=message is not None,
         deprecation_message=message,
         url=f"https://www.npmjs.com/package/{name}",
+        bad_versions=bad_versions,
+        repository=_repo_url(data.get("repository")),
     )
+
+
+def _repo_url(repo) -> str | None:
+    if isinstance(repo, dict):
+        repo = repo.get("url")
+    return repo if isinstance(repo, str) and repo else None

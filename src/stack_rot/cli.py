@@ -7,6 +7,7 @@ Usage:
     stack-rot --no-network            # rot-db only, no registry calls
     stack-rot --format json           # machine-readable output for CI
     stack-rot --stale-after 3         # also flag packages with no release in 3 years
+    stack-rot --deep                  # also scan everything in the lockfile
 """
 
 from __future__ import annotations
@@ -16,7 +17,14 @@ from pathlib import Path
 
 import click
 
-from stack_rot.parsers import ManifestError, find_manifests, is_manifest, parse_manifest
+from stack_rot.parsers import (
+    ManifestError,
+    find_lockfile,
+    find_manifests,
+    is_manifest,
+    merge_lockfile,
+    parse_manifest,
+)
 from stack_rot.registries import OfflineRegistry, Registry
 from stack_rot.report import render
 from stack_rot.report_json import render_json
@@ -55,6 +63,12 @@ SUPPORTED = "package.json, requirements*.txt, pyproject.toml, Pipfile, go.mod, C
     metavar="NAME",
     help="Package name to leave out of the scan. Repeat for more.",
 )
+@click.option(
+    "--deep",
+    is_flag=True,
+    default=False,
+    help="Also scan indirect dependencies from the lockfile (package-lock.json, poetry.lock, uv.lock, Pipfile.lock, Cargo.lock).",
+)
 @click.option("--debug", is_flag=True, default=False, help="Show full tracebacks on errors.")
 @click.version_option(package_name="stack-rot", prog_name="stack-rot")
 def main(
@@ -63,6 +77,7 @@ def main(
     output_format: str,
     stale_after: float | None,
     ignore: tuple[str, ...],
+    deep: bool,
     debug: bool,
 ) -> None:
     """Scan a project's dependencies for dead, deprecated, or abandoned packages.
@@ -71,7 +86,7 @@ def main(
     package.json, requirements*.txt, pyproject.toml, Pipfile, go.mod, Cargo.toml.
     """
     try:
-        code = _run(path, no_network, output_format, stale_after, set(ignore))
+        code = _run(path, no_network, output_format, stale_after, set(ignore), deep)
     except ManifestError as exc:
         click.echo(f"error: {exc}", err=True)
         code = 2
@@ -89,6 +104,7 @@ def _run(
     output_format: str,
     stale_after: float | None,
     ignore: set[str],
+    deep: bool = False,
 ) -> int:
     manifests = _resolve_manifests(path or Path.cwd())
     if not manifests:
@@ -102,8 +118,14 @@ def _run(
     registry = OfflineRegistry() if no_network else Registry()
     with registry as reg:
         for manifest in manifests:
-            deps = [d for d in parse_manifest(manifest) if d.name not in ignore]
-            results.append((manifest, scan(deps, rotdb, reg, stale_after_years=stale_after)))
+            deps = parse_manifest(manifest)
+            label = manifest
+            lockfile = find_lockfile(manifest) if deep else None
+            if lockfile is not None:
+                deps = merge_lockfile(deps, parse_manifest(lockfile))
+                label = Path(f"{manifest} + {lockfile.name}")
+            deps = [d for d in deps if d.name not in ignore]
+            results.append((label, scan(deps, rotdb, reg, stale_after_years=stale_after)))
 
     if output_format == "json":
         click.echo(render_json(results))
@@ -111,8 +133,14 @@ def _run(
         for manifest, findings in results:
             render(manifest, findings, offline=no_network)
 
-    # Non-zero exit if anything is dead/deprecated. Lets CI fail the build.
-    bad = any(f.status in ("dead", "deprecated") for _, findings in results for f in findings)
+    # Non-zero exit if a dependency you declared is dead/deprecated. Lets CI
+    # fail the build. Transitive ones are reported but you can't fix them
+    # directly, so they don't fail it.
+    bad = any(
+        f.status in ("dead", "deprecated") and f.dependency.dep_type != "transitive"
+        for _, findings in results
+        for f in findings
+    )
     return 1 if bad else 0
 
 

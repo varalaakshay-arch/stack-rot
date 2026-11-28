@@ -62,4 +62,6 @@ def parse_payload(name: str, data: dict) -> RegistryInfo:
         is_deprecated=message is not None,
         deprecation_message=message,
         url=f"https://crates.io/crates/{name}",
+        bad_versions={v["num"]: "yanked" for v in versions if v.get("yanked") and v.get("num")},
+        repository=crate.get("repository"),
     )

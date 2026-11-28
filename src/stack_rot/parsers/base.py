@@ -13,8 +13,10 @@ class Dependency:
         name: Package name as the registry knows it (e.g. "moment", "requests").
         version_spec: Raw version string from the manifest (e.g. "^2.29.4", ">=2.0").
         ecosystem: "npm", "pypi", "go" or "crates".
-        dep_type: Where it was declared ("runtime", "dev", "optional", "build", "indirect").
+        dep_type: Where it was declared ("runtime", "dev", "optional", "build",
+            "indirect", or "transitive" for packages only found in a lockfile).
         is_local: True for path, git, url and workspace deps. These never hit a registry.
+        locked_version: Exact installed version, when a lockfile tells us.
     """
 
     name: str
@@ -22,6 +24,7 @@ class Dependency:
     ecosystem: str
     dep_type: str
     is_local: bool = False
+    locked_version: str | None = None
 
 
 class ManifestError(Exception):

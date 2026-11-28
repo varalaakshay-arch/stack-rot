@@ -36,6 +36,7 @@ def _finding(f: Finding) -> dict:
         "ecosystem": f.dependency.ecosystem,
         "version_spec": f.dependency.version_spec,
         "dep_type": f.dependency.dep_type,
+        "locked_version": f.dependency.locked_version,
         "status": f.status,
         "reason": f.reason or None,
         "alternatives": list(f.alternatives),

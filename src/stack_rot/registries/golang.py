@@ -44,7 +44,21 @@ def fetch(client: httpx.Client, module: str) -> RegistryInfo:
         is_deprecated=message is not None,
         deprecation_message=message,
         url=f"https://pkg.go.dev/{module}",
+        repository=repo_for_module(module),
     )
+
+
+def repo_for_module(module: str) -> str | None:
+    """github.com/a/b/v2/sub -> https://github.com/a/b, gopkg.in/yaml.v3 -> https://github.com/go-yaml/yaml."""
+    parts = module.split("/")
+    if parts[0] in ("github.com", "gitlab.com", "bitbucket.org") and len(parts) >= 3:
+        return f"https://{parts[0]}/{parts[1]}/{parts[2]}"
+    if parts[0] == "gopkg.in" and len(parts) >= 2:
+        if len(parts) == 2:
+            pkg = parts[1].split(".v")[0]
+            return f"https://github.com/go-{pkg}/{pkg}"
+        return f"https://github.com/{parts[1]}/{parts[2].split('.v')[0]}"
+    return None
 
 
 def deprecation_from_go_mod(text: str) -> str | None:
