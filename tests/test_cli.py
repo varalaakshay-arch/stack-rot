@@ -97,3 +97,19 @@ def test_markdown_clean_project(tmp_path: Path) -> None:
     (tmp_path / "package.json").write_text('{"dependencies": {"express": "^4"}}')
     result = _run("--format", "markdown", str(tmp_path))
     assert "No abandoned or deprecated dependencies found" in result.output
+
+
+def test_output_works_with_windows_encoding() -> None:
+    """Windows CI and `stack-rot > file` use cp1252, which can't print emoji."""
+    import os
+    import subprocess
+    import sys
+
+    env = {**os.environ, "PYTHONIOENCODING": "cp1252"}
+    result = subprocess.run(
+        [sys.executable, "-m", "stack_rot.cli", "--no-network", str(FIXTURES / "sample-package.json")],
+        capture_output=True,
+        env=env,
+    )
+    assert result.returncode == 1, result.stderr.decode(errors="replace")
+    assert "moment" in result.stdout.decode("utf-8")

@@ -39,10 +39,26 @@ from stack_rot.why import ECOSYSTEMS, explain, render_why
 SUPPORTED = "package.json, requirements*.txt, pyproject.toml, Pipfile, go.mod, Cargo.toml"
 
 
+def _use_utf8_output() -> None:
+    """Windows writes to files and pipes in cp1252, which has no emoji.
+
+    Without this, `stack-rot > report.txt` and CI logs on Windows crash on
+    the first emoji. Real terminals are fine either way.
+    """
+    for stream in (sys.stdout, sys.stderr):
+        encoding = (getattr(stream, "encoding", None) or "").lower().replace("-", "")
+        if encoding != "utf8" and hasattr(stream, "reconfigure"):
+            try:
+                stream.reconfigure(encoding="utf-8", errors="replace")
+            except (OSError, ValueError):
+                pass
+
+
 class _DefaultToScan(click.Group):
     """Makes "scan" the default command, so `stack-rot path` keeps working."""
 
     def parse_args(self, ctx: click.Context, args: list[str]) -> list[str]:
+        _use_utf8_output()
         if not args or (args[0] not in self.commands and args[0] not in ("--help", "-h", "--version")):
             args = ["scan", *args]
         return super().parse_args(ctx, args)
@@ -248,3 +264,7 @@ def _resolve_manifests(path: Path) -> list[Path]:
     if not is_manifest(path):
         raise ManifestError(f"Don't know how to read {path.name}. Supported: {SUPPORTED}")
     return [path]
+
+
+if __name__ == "__main__":
+    main()
