@@ -71,6 +71,7 @@ class GitHubChecker:
         self._memo: dict[tuple[str, str], RepoInfo | None] = {}
         self._lock = threading.Lock()
         self.rate_limited = False
+        self.refused = False
 
     def check(self, repository_url: str | None) -> RepoInfo | None:
         """RepoInfo for a GitHub URL, or None when it isn't GitHub or we couldn't tell."""
@@ -83,7 +84,7 @@ class GitHubChecker:
                 return self._memo[key]
 
         info = self._from_disk(*key)
-        if info is None and not self.rate_limited:
+        if info is None and not (self.rate_limited or self.refused):
             info = self._fetch(*parsed)
             if info is not None and self._cache:
                 self._cache.put_raw("github", f"{key[0]}/{key[1]}", {"archived": info.archived, "not_found": info.not_found})
@@ -107,9 +108,13 @@ class GitHubChecker:
             return None
         if resp.status_code == 404:
             return RepoInfo(owner, repo, not_found=True)
-        if resp.status_code in (403, 429):
-            # out of requests for this hour. stop asking, the rest is "no signal"
-            self.rate_limited = True
+        if resp.status_code in (401, 403, 429):
+            # stop asking either way, the rest is "no signal"
+            out_of_requests = resp.status_code == 429 or resp.headers.get("X-RateLimit-Remaining") == "0"
+            if out_of_requests or "rate limit" in resp.text.lower():
+                self.rate_limited = True
+            else:
+                self.refused = True
             return None
         if resp.status_code != 200:
             return None

@@ -138,3 +138,10 @@ def test_not_archived_is_healthy() -> None:
 
 def test_off_by_default() -> None:
     assert _scan(datetime(2020, 1, 1, tzinfo=timezone.utc), checker=False).status == "healthy"
+
+
+def test_refused_is_not_reported_as_rate_limit() -> None:
+    checker = _checker(lambda r: httpx.Response(403, text="Forbidden"))
+    assert checker.check("a/b") is None
+    assert checker.refused
+    assert not checker.rate_limited

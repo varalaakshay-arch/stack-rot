@@ -218,6 +218,8 @@ def _run(
                 "warning: hit GitHub's rate limit, some repos were not checked. Set GITHUB_TOKEN.",
                 err=True,
             )
+        elif checker.refused:
+            click.echo("warning: GitHub API refused the requests (bad token or blocked network). Repos were not checked.", err=True)
 
     if output_format == "json":
         click.echo(render_json(results))
