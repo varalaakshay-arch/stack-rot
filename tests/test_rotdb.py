@@ -76,3 +76,54 @@ def test_default_db_entries_have_required_fields() -> None:
     assert entry.evidence.startswith("http")
     assert entry.verified_by
     assert entry.verified_date
+
+def test_every_bundled_entry_follows_the_schema() -> None:
+    """Same rules as CONTRIBUTING.md. A bad PR to rot-db.json fails here."""
+    import re
+
+    db = RotDB.load_default()
+    assert len(db) >= 40
+    for entry in db.entries():
+        where = f"{entry.ecosystem}/{entry.name}"
+        assert entry.ecosystem in {"npm", "pypi", "go", "crates"}, where
+        assert entry.status in {"dead", "deprecated", "stale"}, where
+        assert entry.reason.strip(), where
+        assert 1 <= len(entry.alternatives) <= 5, where
+        assert entry.evidence.startswith("https://"), where
+        assert entry.verified_by, where
+        assert re.fullmatch(r"\d{4}-\d{2}-\d{2}", entry.verified_date), where
+
+
+def test_pypi_lookup_is_normalized() -> None:
+    db = RotDB.load_default()
+    assert db.lookup("Flask_Script", "pypi") is not None
+    assert db.lookup("Theano", "pypi") is not None
+
+
+def test_crates_lookup_treats_dash_and_underscore_the_same() -> None:
+    db = RotDB.load_default()
+    assert db.lookup("serde-yaml", "crates") is not None
+    assert db.lookup("ansi-term", "crates") is not None
+
+
+def test_grouped_schema_loads() -> None:
+    db = RotDB.from_json(
+        json.dumps(
+            {
+                "packages": {
+                    "go": {
+                        "github.com/x/y": {
+                            "status": "dead",
+                            "reason": "test",
+                            "alternatives": ["z"],
+                            "evidence": "https://example.com",
+                            "verified_by": "test",
+                            "verified_date": "2026-11-28",
+                        }
+                    }
+                }
+            }
+        )
+    )
+    assert db.lookup("github.com/x/y", "go") is not None
+    assert db.lookup("github.com/x/y", "npm") is None

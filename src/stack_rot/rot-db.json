@@ -1,79 +1,511 @@
 {
-  "schema_version": "0.1",
-  "last_updated": "2026-05-19",
+  "schema_version": "0.2",
+  "last_updated": "2026-11-28",
   "packages": {
-    "moment": {
-      "ecosystem": "npm",
-      "status": "dead",
-      "reason": "In maintenance mode since 2020. Maintainers officially recommend alternatives. Large bundle size and mutable API made the community move on.",
-      "alternatives": ["dayjs", "date-fns", "luxon"],
-      "evidence": "https://momentjs.com/docs/#/-project-status/",
-      "verified_by": "founder",
-      "verified_date": "2026-05-19"
+    "npm": {
+      "moment": {
+        "status": "dead",
+        "reason": "Legacy project in maintenance mode. Still gets security fixes (2.31.0 in September 2026) but no new features. The maintainers recommend modern alternatives for new projects.",
+        "alternatives": [
+          "dayjs",
+          "date-fns",
+          "luxon"
+        ],
+        "evidence": "https://github.com/moment/moment#readme",
+        "verified_by": "founder",
+        "verified_date": "2026-11-28"
+      },
+      "request": {
+        "status": "deprecated",
+        "reason": "Officially deprecated by maintainers in February 2020. No longer accepting issues or PRs.",
+        "alternatives": [
+          "axios",
+          "undici",
+          "node-fetch",
+          "got"
+        ],
+        "evidence": "https://github.com/request/request/issues/3142",
+        "verified_by": "founder",
+        "verified_date": "2026-05-19"
+      },
+      "node-sass": {
+        "status": "deprecated",
+        "reason": "LibSass and node-sass were deprecated in October 2020. The Sass team recommends Dart Sass for all new projects.",
+        "alternatives": [
+          "sass"
+        ],
+        "evidence": "https://sass-lang.com/blog/libsass-is-deprecated/",
+        "verified_by": "founder",
+        "verified_date": "2026-05-19"
+      },
+      "tslint": {
+        "status": "deprecated",
+        "reason": "Deprecated by Palantir in 2019. The TypeScript team adopted ESLint as the recommended linter.",
+        "alternatives": [
+          "eslint",
+          "@typescript-eslint/eslint-plugin",
+          "biome"
+        ],
+        "evidence": "https://github.com/palantir/tslint/issues/4534",
+        "verified_by": "founder",
+        "verified_date": "2026-05-19"
+      },
+      "bower": {
+        "status": "deprecated",
+        "reason": "Maintainers deprecated Bower in 2017 in favor of Yarn and Webpack-based workflows.",
+        "alternatives": [
+          "npm",
+          "yarn",
+          "pnpm"
+        ],
+        "evidence": "https://bower.io/blog/2017/how-to-migrate-away-from-bower/",
+        "verified_by": "founder",
+        "verified_date": "2026-05-19"
+      },
+      "coffee-script": {
+        "status": "deprecated",
+        "reason": "Renamed to coffeescript (no hyphen). The hyphenated package is the old deprecated name.",
+        "alternatives": [
+          "coffeescript",
+          "typescript"
+        ],
+        "evidence": "https://www.npmjs.com/package/coffee-script",
+        "verified_by": "founder",
+        "verified_date": "2026-05-19"
+      },
+      "phantomjs": {
+        "status": "deprecated",
+        "reason": "Development suspended in 2018. Headless Chrome and Puppeteer replaced it for browser automation.",
+        "alternatives": [
+          "puppeteer",
+          "playwright"
+        ],
+        "evidence": "https://github.com/ariya/phantomjs/issues/15344",
+        "verified_by": "founder",
+        "verified_date": "2026-05-19"
+      },
+      "phantomjs-prebuilt": {
+        "status": "deprecated",
+        "reason": "Companion to PhantomJS, which was sunset in 2018.",
+        "alternatives": [
+          "puppeteer",
+          "playwright"
+        ],
+        "evidence": "https://github.com/ariya/phantomjs/issues/15344",
+        "verified_by": "founder",
+        "verified_date": "2026-05-19"
+      },
+      "karma": {
+        "status": "deprecated",
+        "reason": "Deprecated by the Karma team in 2023. Not accepting new features or general bug fixes; only critical security fixes.",
+        "alternatives": [
+          "vitest",
+          "jest",
+          "@web/test-runner",
+          "jasmine-browser-runner"
+        ],
+        "evidence": "https://github.com/karma-runner/karma#karma-is-deprecated-and-is-not-accepting-new-features-or-general-bug-fixes",
+        "verified_by": "founder",
+        "verified_date": "2026-11-28"
+      },
+      "react-scripts": {
+        "status": "deprecated",
+        "reason": "Create React App was deprecated by the React team in February 2025 and is in long-term stasis. Not recommended for production apps.",
+        "alternatives": [
+          "vite",
+          "next"
+        ],
+        "evidence": "https://github.com/facebook/create-react-app#deprecated",
+        "verified_by": "founder",
+        "verified_date": "2026-11-28"
+      },
+      "@vue/cli": {
+        "status": "dead",
+        "reason": "Vue CLI is in maintenance mode. The Vue team recommends create-vue and Vite for new projects.",
+        "alternatives": [
+          "create-vue",
+          "vite"
+        ],
+        "evidence": "https://github.com/vuejs/vue-cli#readme",
+        "verified_by": "founder",
+        "verified_date": "2026-11-28"
+      },
+      "protractor": {
+        "status": "deprecated",
+        "reason": "Deprecated by the Angular team. Reached end of life in 2023 and the repo is archived.",
+        "alternatives": [
+          "playwright",
+          "cypress",
+          "webdriverio"
+        ],
+        "evidence": "https://www.npmjs.com/package/protractor",
+        "verified_by": "founder",
+        "verified_date": "2026-11-28"
+      },
+      "istanbul": {
+        "status": "deprecated",
+        "reason": "The original istanbul package is deprecated and its repo is archived. Development moved to the istanbuljs org.",
+        "alternatives": [
+          "nyc",
+          "c8"
+        ],
+        "evidence": "https://github.com/gotwarlost/istanbul#readme",
+        "verified_by": "founder",
+        "verified_date": "2026-11-28"
+      }
     },
-    "request": {
-      "ecosystem": "npm",
-      "status": "deprecated",
-      "reason": "Officially deprecated by maintainers in February 2020. No longer accepting issues or PRs.",
-      "alternatives": ["axios", "undici", "node-fetch", "got"],
-      "evidence": "https://github.com/request/request/issues/3142",
-      "verified_by": "founder",
-      "verified_date": "2026-05-19"
+    "pypi": {
+      "nose": {
+        "status": "dead",
+        "reason": "In maintenance mode for years, last release in 2015. The docs say it will likely cease and point new projects elsewhere. Breaks on modern Python.",
+        "alternatives": [
+          "pytest",
+          "nose2"
+        ],
+        "evidence": "https://github.com/nose-devs/nose/blob/master/doc/index.rst",
+        "verified_by": "founder",
+        "verified_date": "2026-11-28"
+      },
+      "nose-parameterized": {
+        "status": "deprecated",
+        "reason": "Renamed to parameterized. The old name is no longer updated.",
+        "alternatives": [
+          "parameterized"
+        ],
+        "evidence": "https://github.com/wolever/parameterized#migrating-from-nose-parameterized-to-parameterized",
+        "verified_by": "founder",
+        "verified_date": "2026-11-28"
+      },
+      "sklearn": {
+        "status": "deprecated",
+        "reason": "The sklearn package on PyPI is a deprecated placeholder. Installing it fails on purpose; the real package is scikit-learn.",
+        "alternatives": [
+          "scikit-learn"
+        ],
+        "evidence": "https://github.com/scikit-learn/sklearn-pypi-package",
+        "verified_by": "founder",
+        "verified_date": "2026-11-28"
+      },
+      "pep8": {
+        "status": "deprecated",
+        "reason": "Renamed to pycodestyle in 2016. The pep8 package has not been released since 2017.",
+        "alternatives": [
+          "pycodestyle",
+          "ruff"
+        ],
+        "evidence": "https://github.com/PyCQA/pycodestyle#readme",
+        "verified_by": "founder",
+        "verified_date": "2026-11-28"
+      },
+      "pep517": {
+        "status": "deprecated",
+        "reason": "Replaced by pyproject-hooks (low level) and build (high level).",
+        "alternatives": [
+          "pyproject-hooks",
+          "build"
+        ],
+        "evidence": "https://github.com/pypa/pyproject-hooks#readme",
+        "verified_by": "founder",
+        "verified_date": "2026-11-28"
+      },
+      "oauth2client": {
+        "status": "deprecated",
+        "reason": "Deprecated by Google. No new features or fixes; the repo is archived.",
+        "alternatives": [
+          "google-auth",
+          "oauthlib"
+        ],
+        "evidence": "https://github.com/googleapis/oauth2client#readme",
+        "verified_by": "founder",
+        "verified_date": "2026-11-28"
+      },
+      "boto": {
+        "status": "deprecated",
+        "reason": "boto (v2) is no longer maintained and has been replaced by boto3. The repo is archived.",
+        "alternatives": [
+          "boto3"
+        ],
+        "evidence": "https://github.com/boto/boto#readme",
+        "verified_by": "founder",
+        "verified_date": "2026-11-28"
+      },
+      "theano": {
+        "status": "dead",
+        "reason": "MILA stopped developing Theano. PyMC forked it as PyTensor, which is actively developed.",
+        "alternatives": [
+          "pytensor",
+          "jax",
+          "torch"
+        ],
+        "evidence": "https://github.com/Theano/Theano#readme",
+        "verified_by": "founder",
+        "verified_date": "2026-11-28"
+      },
+      "pytest-runner": {
+        "status": "deprecated",
+        "reason": "Deprecated by pytest-dev. It relies on setuptools features that are deprecated and insecure. The repo is archived.",
+        "alternatives": [
+          "pytest",
+          "tox",
+          "nox"
+        ],
+        "evidence": "https://github.com/pytest-dev/pytest-runner#readme",
+        "verified_by": "founder",
+        "verified_date": "2026-11-28"
+      },
+      "typed-ast": {
+        "status": "deprecated",
+        "reason": "End of life. The repo is archived and the maintainers recommend the standard library ast module.",
+        "alternatives": [
+          "ast (standard library)"
+        ],
+        "evidence": "https://github.com/python/typed_ast#end-of-life",
+        "verified_by": "founder",
+        "verified_date": "2026-11-28"
+      },
+      "django-rest-swagger": {
+        "status": "deprecated",
+        "reason": "Deprecated by its author in 2019 and no longer maintained. The repo is archived.",
+        "alternatives": [
+          "drf-spectacular",
+          "drf-yasg"
+        ],
+        "evidence": "https://github.com/marcgibbons/django-rest-swagger#readme",
+        "verified_by": "founder",
+        "verified_date": "2026-11-28"
+      },
+      "flask-script": {
+        "status": "deprecated",
+        "reason": "Marked deprecated by its maintainers. Flask has shipped its own click-based CLI since 0.11. The repo is archived.",
+        "alternatives": [
+          "flask"
+        ],
+        "evidence": "https://github.com/smurfix/flask-script#readme",
+        "verified_by": "founder",
+        "verified_date": "2026-11-28"
+      },
+      "tensorflow-gpu": {
+        "status": "deprecated",
+        "reason": "Removed by the TensorFlow team. GPU support ships in the main tensorflow package.",
+        "alternatives": [
+          "tensorflow"
+        ],
+        "evidence": "https://pypi.org/project/tensorflow-gpu/",
+        "verified_by": "founder",
+        "verified_date": "2026-11-28"
+      }
     },
-    "node-sass": {
-      "ecosystem": "npm",
-      "status": "deprecated",
-      "reason": "LibSass and node-sass were deprecated in October 2020. The Sass team recommends Dart Sass for all new projects.",
-      "alternatives": ["sass"],
-      "evidence": "https://sass-lang.com/blog/libsass-is-deprecated/",
-      "verified_by": "founder",
-      "verified_date": "2026-05-19"
+    "go": {
+      "github.com/golang/protobuf": {
+        "status": "deprecated",
+        "reason": "Superseded by the google.golang.org/protobuf module (APIv2). The module's go.mod carries a Deprecated notice.",
+        "alternatives": [
+          "google.golang.org/protobuf"
+        ],
+        "evidence": "https://pkg.go.dev/github.com/golang/protobuf",
+        "verified_by": "founder",
+        "verified_date": "2026-11-28"
+      },
+      "github.com/golang/mock": {
+        "status": "deprecated",
+        "reason": "No longer maintained since June 2023. The repo is archived and points to the Uber fork.",
+        "alternatives": [
+          "go.uber.org/mock"
+        ],
+        "evidence": "https://github.com/golang/mock#readme",
+        "verified_by": "founder",
+        "verified_date": "2026-11-28"
+      },
+      "github.com/dgrijalva/jwt-go": {
+        "status": "deprecated",
+        "reason": "No longer maintained. The repo is archived and has an unpatched CVE (CVE-2020-26160). The community fork is golang-jwt/jwt.",
+        "alternatives": [
+          "github.com/golang-jwt/jwt/v5"
+        ],
+        "evidence": "https://github.com/dgrijalva/jwt-go#readme",
+        "verified_by": "founder",
+        "verified_date": "2026-11-28"
+      },
+      "golang.org/x/lint": {
+        "status": "deprecated",
+        "reason": "golint is deprecated and frozen. The repo is archived.",
+        "alternatives": [
+          "honnef.co/go/tools",
+          "github.com/mgechev/revive"
+        ],
+        "evidence": "https://github.com/golang/lint#readme",
+        "verified_by": "founder",
+        "verified_date": "2026-11-28"
+      },
+      "github.com/boltdb/bolt": {
+        "status": "dead",
+        "reason": "The author stopped maintaining Bolt and archived the repo. etcd maintains the active fork, bbolt.",
+        "alternatives": [
+          "go.etcd.io/bbolt"
+        ],
+        "evidence": "https://github.com/boltdb/bolt#readme",
+        "verified_by": "founder",
+        "verified_date": "2026-11-28"
+      },
+      "github.com/mitchellh/mapstructure": {
+        "status": "dead",
+        "reason": "Archived by its author in 2024. go-viper/mapstructure is the blessed fork.",
+        "alternatives": [
+          "github.com/go-viper/mapstructure/v2"
+        ],
+        "evidence": "https://github.com/go-viper/mapstructure#migrating-from-githubcommitchellhmapstructure",
+        "verified_by": "founder",
+        "verified_date": "2026-11-28"
+      },
+      "github.com/mitchellh/go-homedir": {
+        "status": "dead",
+        "reason": "Archived by its author in 2024. The standard library has had os.UserHomeDir since Go 1.12.",
+        "alternatives": [
+          "os.UserHomeDir (standard library)"
+        ],
+        "evidence": "https://github.com/mitchellh/go-homedir",
+        "verified_by": "founder",
+        "verified_date": "2026-11-28"
+      },
+      "gopkg.in/yaml.v3": {
+        "status": "dead",
+        "reason": "The go-yaml project was marked unmaintained and archived in April 2025. The YAML organization maintains a fork.",
+        "alternatives": [
+          "go.yaml.in/yaml/v3"
+        ],
+        "evidence": "https://github.com/go-yaml/yaml/tree/v3#this-project-is-unmaintained",
+        "verified_by": "founder",
+        "verified_date": "2026-11-28"
+      }
     },
-    "tslint": {
-      "ecosystem": "npm",
-      "status": "deprecated",
-      "reason": "Deprecated by Palantir in 2019. The TypeScript team adopted ESLint as the recommended linter.",
-      "alternatives": ["eslint", "@typescript-eslint/eslint-plugin", "biome"],
-      "evidence": "https://github.com/palantir/tslint/issues/4534",
-      "verified_by": "founder",
-      "verified_date": "2026-05-19"
-    },
-    "bower": {
-      "ecosystem": "npm",
-      "status": "deprecated",
-      "reason": "Maintainers deprecated Bower in 2017 in favor of Yarn and Webpack-based workflows.",
-      "alternatives": ["npm", "yarn", "pnpm"],
-      "evidence": "https://bower.io/blog/2017/how-to-migrate-away-from-bower/",
-      "verified_by": "founder",
-      "verified_date": "2026-05-19"
-    },
-    
-    "coffee-script": {
-      "ecosystem": "npm",
-      "status": "deprecated",
-      "reason": "Renamed to coffeescript (no hyphen). The hyphenated package is the old deprecated name.",
-      "alternatives": ["coffeescript", "typescript"],
-      "evidence": "https://www.npmjs.com/package/coffee-script",
-      "verified_by": "founder",
-      "verified_date": "2026-05-19"
-    },
-    "phantomjs": {
-      "ecosystem": "npm",
-      "status": "deprecated",
-      "reason": "Development suspended in 2018. Headless Chrome and Puppeteer replaced it for browser automation.",
-      "alternatives": ["puppeteer", "playwright"],
-      "evidence": "https://github.com/ariya/phantomjs/issues/15344",
-      "verified_by": "founder",
-      "verified_date": "2026-05-19"
-    },
-    "phantomjs-prebuilt": {
-      "ecosystem": "npm",
-      "status": "deprecated",
-      "reason": "Companion to PhantomJS, which was sunset in 2018.",
-      "alternatives": ["puppeteer", "playwright"],
-      "evidence": "https://github.com/ariya/phantomjs/issues/15344",
-      "verified_by": "founder",
-      "verified_date": "2026-05-19"
+    "crates": {
+      "failure": {
+        "status": "deprecated",
+        "reason": "Officially deprecated and unmaintained (RUSTSEC-2020-0036).",
+        "alternatives": [
+          "anyhow",
+          "thiserror"
+        ],
+        "evidence": "https://rustsec.org/advisories/RUSTSEC-2020-0036.html",
+        "verified_by": "founder",
+        "verified_date": "2026-11-28"
+      },
+      "ansi_term": {
+        "status": "dead",
+        "reason": "Unmaintained since 2021 (RUSTSEC-2021-0139).",
+        "alternatives": [
+          "nu-ansi-term",
+          "owo-colors",
+          "anstyle"
+        ],
+        "evidence": "https://rustsec.org/advisories/RUSTSEC-2021-0139.html",
+        "verified_by": "founder",
+        "verified_date": "2026-11-28"
+      },
+      "atty": {
+        "status": "dead",
+        "reason": "Unmaintained (RUSTSEC-2024-0375) and has an unaligned read bug (RUSTSEC-2021-0145). std::io::IsTerminal covers it since Rust 1.70.",
+        "alternatives": [
+          "std::io::IsTerminal (standard library)",
+          "is-terminal"
+        ],
+        "evidence": "https://rustsec.org/advisories/RUSTSEC-2024-0375.html",
+        "verified_by": "founder",
+        "verified_date": "2026-11-28"
+      },
+      "difference": {
+        "status": "dead",
+        "reason": "Unmaintained since 2020 (RUSTSEC-2020-0095).",
+        "alternatives": [
+          "similar",
+          "dissimilar"
+        ],
+        "evidence": "https://rustsec.org/advisories/RUSTSEC-2020-0095.html",
+        "verified_by": "founder",
+        "verified_date": "2026-11-28"
+      },
+      "tempdir": {
+        "status": "deprecated",
+        "reason": "Deprecated in favor of tempfile (RUSTSEC-2018-0017).",
+        "alternatives": [
+          "tempfile"
+        ],
+        "evidence": "https://rustsec.org/advisories/RUSTSEC-2018-0017.html",
+        "verified_by": "founder",
+        "verified_date": "2026-11-28"
+      },
+      "net2": {
+        "status": "deprecated",
+        "reason": "Deprecated in favor of socket2 (RUSTSEC-2020-0016).",
+        "alternatives": [
+          "socket2"
+        ],
+        "evidence": "https://rustsec.org/advisories/RUSTSEC-2020-0016.html",
+        "verified_by": "founder",
+        "verified_date": "2026-11-28"
+      },
+      "dotenv": {
+        "status": "dead",
+        "reason": "Unmaintained since 2021 (RUSTSEC-2021-0141).",
+        "alternatives": [
+          "dotenvy"
+        ],
+        "evidence": "https://rustsec.org/advisories/RUSTSEC-2021-0141.html",
+        "verified_by": "founder",
+        "verified_date": "2026-11-28"
+      },
+      "instant": {
+        "status": "dead",
+        "reason": "Unmaintained since 2024 (RUSTSEC-2024-0384).",
+        "alternatives": [
+          "web-time"
+        ],
+        "evidence": "https://rustsec.org/advisories/RUSTSEC-2024-0384.html",
+        "verified_by": "founder",
+        "verified_date": "2026-11-28"
+      },
+      "proc-macro-error": {
+        "status": "dead",
+        "reason": "Unmaintained since 2024 (RUSTSEC-2024-0370).",
+        "alternatives": [
+          "proc-macro-error2",
+          "manyhow"
+        ],
+        "evidence": "https://rustsec.org/advisories/RUSTSEC-2024-0370.html",
+        "verified_by": "founder",
+        "verified_date": "2026-11-28"
+      },
+      "yaml-rust": {
+        "status": "dead",
+        "reason": "Unmaintained since 2024 (RUSTSEC-2024-0320).",
+        "alternatives": [
+          "yaml-rust2"
+        ],
+        "evidence": "https://rustsec.org/advisories/RUSTSEC-2024-0320.html",
+        "verified_by": "founder",
+        "verified_date": "2026-11-28"
+      },
+      "serde_yaml": {
+        "status": "deprecated",
+        "reason": "Marked no longer maintained by its author in March 2024. The final release is tagged 0.9.34+deprecated. The repo is archived.",
+        "alternatives": [
+          "serde_yaml_ng",
+          "serde_norway"
+        ],
+        "evidence": "https://github.com/dtolnay/serde-yaml",
+        "verified_by": "founder",
+        "verified_date": "2026-11-28"
+      },
+      "structopt": {
+        "status": "dead",
+        "reason": "In maintenance mode. Its features were merged into clap v3 as clap's derive API; no new features will be added.",
+        "alternatives": [
+          "clap"
+        ],
+        "evidence": "https://github.com/TeXitoi/structopt#maintenance",
+        "verified_by": "founder",
+        "verified_date": "2026-11-28"
+      }
     }
   }
 }
