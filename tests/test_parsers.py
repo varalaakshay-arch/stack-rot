@@ -85,3 +85,32 @@ def test_version_as_non_string_coerced(tmp_path: Path) -> None:
     path = _write(tmp_path, {"dependencies": {"x": 1}})
     deps = parse_package_json(path)
     assert deps[0].version_spec == "1"
+
+def test_workspace_and_file_specs_are_local(tmp_path: Path) -> None:
+    path = _write(
+        tmp_path,
+        {
+            "dependencies": {
+                "a": "workspace:*",
+                "b": "file:../b",
+                "c": "github:user/c",
+                "d": "user/d#main",
+                "e": "https://example.com/e.tgz",
+                "f": "^1.0.0",
+            }
+        },
+    )
+    local = {d.name: d.is_local for d in parse_package_json(path)}
+    assert local == {"a": True, "b": True, "c": True, "d": True, "e": True, "f": False}
+
+
+def test_npm_alias_uses_real_package_name(tmp_path: Path) -> None:
+    path = _write(
+        tmp_path,
+        {"dependencies": {"my-request": "npm:request@^2.88.0", "scoped": "npm:@types/node@20"}},
+    )
+    deps = parse_package_json(path)
+    assert [(d.name, d.version_spec) for d in deps] == [
+        ("request", "^2.88.0"),
+        ("@types/node", "20"),
+    ]

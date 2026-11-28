@@ -1,0 +1,24 @@
+[package]
+name = "demo"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+failure = "0.1.8"
+yaml = { package = "serde_yaml", version = "0.9" }
+local-crate = { path = "../local-crate" }
+from-git = { git = "https://github.com/example/from-git" }
+tokio = { workspace = true }
+
+[dev-dependencies]
+tempdir = "0.3"
+
+[build-dependencies]
+cc = "1"
+
+[target.'cfg(unix)'.dependencies]
+atty = "0.2"
+
+[workspace.dependencies]
+tokio = "1"

@@ -1,0 +1,12 @@
+[tool.poetry]
+name = "poetry-demo"
+version = "0.1.0"
+
+[tool.poetry.dependencies]
+python = "^3.10"
+requests = "^2.31"
+oauth2client = { version = "^4.1" }
+local-lib = { path = "../local-lib" }
+
+[tool.poetry.group.test.dependencies]
+pytest = "^8.0"
