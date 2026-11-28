@@ -1,6 +1,6 @@
 # stack-rot Architecture
 
-A walkthrough of every file in the project, what it does, and why it's built that way. Updated for v0.2 (npm, Python, Go, Rust).
+A walkthrough of every file in the project, what it does, and why it's built that way. Updated for v0.2 (npm, Python, Go, Rust, lockfiles, archived-repo check, `why`, GitHub Action, cache).
 
 ## Project layout
 
@@ -11,33 +11,39 @@ stack-rot/
 ├── CONTRIBUTING.md             Rules for rot-db entries and PRs
 ├── CHANGELOG.md                Version history
 ├── uv.lock                     Exact dependency versions (lockfile)
-├── .github/workflows/ci.yml    Runs the tests on every push and PR
+├── action.yml                  The GitHub Action other projects use
+├── .github/workflows/ci.yml    Runs the tests on every push and PR, and tests the Action
 ├── docs/ARCHITECTURE.md        This file
 ├── scripts/check_rotdb.py      Re-verifies rot-db entries against live sources
+├── scripts/action_scan.sh      What the Action runs
 ├── src/stack_rot/
 │   ├── __init__.py             Exposes __version__
-│   ├── cli.py                  The stack-rot command
+│   ├── cli.py                  The stack-rot command (scan, why)
+│   ├── why.py                  stack-rot why <package>
 │   ├── scanner.py              Decision logic: rot-db > registry > stale > healthy
 │   ├── report.py               Terminal output (rich) + health score
 │   ├── report_json.py          --format json output
+│   ├── report_markdown.py      --format markdown output
 │   ├── rotdb.py                Loads and queries rot-db.json
 │   ├── rot-db.json             The curated database (46 entries, 4 ecosystems)
 │   ├── parsers/
 │   │   ├── __init__.py         Picks a parser by file name, finds manifests in a folder
 │   │   ├── base.py             Dependency dataclass, ManifestError
 │   │   ├── _toml.py            tomllib on 3.11+, tomli on 3.10
-│   │   ├── npm.py              package.json
-│   │   ├── python.py           requirements*.txt, pyproject.toml, Pipfile
+│   │   ├── npm.py              package.json, package-lock.json
+│   │   ├── python.py           requirements*.txt, pyproject.toml, Pipfile + their lockfiles
 │   │   ├── go.py               go.mod
-│   │   └── rust.py             Cargo.toml
+│   │   └── rust.py             Cargo.toml, Cargo.lock
 │   └── registries/
 │       ├── __init__.py         Registry (router + cache), OfflineRegistry
 │       ├── base.py             RegistryInfo dataclass, date parsing
 │       ├── npm.py              registry.npmjs.org
 │       ├── pypi.py             pypi.org JSON API
 │       ├── golang.py           proxy.golang.org
-│       └── crates.py           crates.io API (rate limited)
-└── tests/                      81 tests, one file per module
+│       ├── crates.py           crates.io API (rate limited)
+│       ├── github.py           archived-repo check (api.github.com)
+│       └── cache.py            24-hour on-disk cache
+└── tests/                      136 tests, one file per module
 ```
 
 ## How a scan flows
@@ -52,6 +58,19 @@ manifest file ──► parser ──► [Dependency, ...] ──► scanner ─
 2. `parsers/` turns each file into a list of `Dependency(name, version_spec, ecosystem, dep_type, is_local)`.
 3. `scanner.py` checks each dependency (8 at a time, in threads) and returns a `Finding` with a status.
 4. `report.py` or `report_json.py` prints the result. Exit code 1 if anything is dead or deprecated.
+
+---
+
+## Lockfiles and `--deep`
+
+A manifest (`package.json`) lists what you chose. A lockfile (`package-lock.json`) lists everything that got installed, with exact versions. Example: 4 packages in `package.json` became 181 in the lockfile.
+
+- Each lockfile parser lives next to its manifest parser: `npm.py` reads `package-lock.json` (formats v1, v2, v3), `python.py` reads `poetry.lock`, `uv.lock` and `Pipfile.lock`, `rust.py` reads `Cargo.lock`.
+- `find_lockfile(manifest)` picks the lockfile that sits next to a manifest.
+- `merge_lockfile(direct, locked)` keeps the manifest's own entries (so you still see `^4.18.2`), copies the exact locked version onto them, and adds everything else as `dep_type="transitive"`.
+- Go has no lockfile step. Since Go 1.17, `go.mod` already lists every module the build needs (marked `// indirect`). `go.sum` is just checksums.
+- With an exact version we can catch something the latest-version check can't: npm deprecates single versions (`uuid@3.4.0`, `glob@8.1.0`), and PyPI and crates.io yank single releases. Registries return these in `RegistryInfo.bad_versions`.
+- Transitive problems don't change the exit code. You can't edit them directly; you upgrade the direct dependency that pulls them in.
 
 ---
 
@@ -123,13 +142,52 @@ For each dependency, in this order:
 1. **Local / git / workspace dep?** → `skipped`. Never sent to a registry.
 2. **Curated rot-db entry?** → use it. Human-verified evidence beats automated flags.
 3. **Registry says not found?** → `unknown` (private or internal package).
-4. **Registry says deprecated?** → `deprecated`, with the registry's own message and URL.
-5. **`--stale-after N` given and no release in N years?** → `stale`.
-6. Otherwise → `healthy`.
+4. **The exact locked version is deprecated or yanked?** → `deprecated` (only with a lockfile).
+5. **Registry says the package is deprecated?** → `deprecated`, with the registry's own message and URL.
+6. **`--check-archived` and the GitHub repo is archived and no release in a year?** → `dead`.
+7. **`--stale-after N` and no release in N years?** → `stale`.
+8. Otherwise → `healthy`.
 
 **Why stale is opt-in:** I tested `--stale-after 3` on Express and got 11 "stale" packages out of 44. Most of them are small, finished libraries that just don't need releases. That's exactly the gulp/grunt mistake from day 1 at scale. So stale is a hint you ask for, not a default verdict, and it doesn't fail the build.
 
 **Concurrency:** `scan()` uses a `ThreadPoolExecutor` with 8 workers. Network calls are I/O-bound, so threads help even with the GIL. Ghost (212 deps): about 25s one at a time, about 2.5s with 8 threads. `pool.map` keeps results in input order.
+
+---
+
+## registries/github.py — archived repos
+
+- Every registry module now also returns `repository`, the source repo URL from the package metadata.
+- Those URLs are messy: `git+https://github.com/a/b.git`, `git@github.com:a/b.git`, `github:a/b`, plain `a/b`, or a deep link into a monorepo. `parse_github_repo()` turns all of them into `(owner, repo)`. Tested on 191 real packages from Ghost, FastAPI, Hugo and ripgrep: all parsed.
+- `GitHubChecker` calls `GET /repos/{owner}/{repo}` and reads `archived`. It follows renames, caches answers on disk, and stops asking for the rest of the scan once GitHub says no (rate limit or refused), so one bad response doesn't turn into 500.
+- **Why "archived + no release in a year" and not just "archived":** some projects archive an old repo after moving the code into a monorepo or a new org, and keep publishing. A fresh release from an archived repo usually means that, not death.
+- Without a token GitHub allows 60 requests an hour. `GITHUB_TOKEN` or `GH_TOKEN` raises that to 5,000. In GitHub Actions the job's own token is used.
+
+---
+
+## registries/cache.py — on-disk cache
+
+- One JSON file: `~/.cache/stack-rot/registry.json` on Linux, `~/Library/Caches/stack-rot` on macOS, `%LOCALAPPDATA%\stack-rot\Cache` on Windows. `STACK_ROT_CACHE_DIR` overrides it.
+- Entries expire after 24 hours. Ghost: about 4s cold, 0.25s warm.
+- Failed lookups (network error, empty answer) are not cached, so a blip doesn't stick for a day.
+- Written to a temp file and renamed, so a crash mid-write can't leave a half-written cache. A corrupt or unreadable cache is ignored, never fatal.
+- `Registry` checks memory first, then disk, then the network. `--no-cache` skips the disk.
+
+---
+
+## why.py — `stack-rot why <package>`
+
+- Uses the same `scan()` as a normal run, on a single fake dependency, so `why` can never disagree with `scan`.
+- Without `-e`, it asks every ecosystem that could have the package. `requests` exists on npm, PyPI and crates.io, and each gets its own answer. A name like `github.com/x/y` is a Go module path, so only Go is asked.
+- The CLI is a click group with a custom `parse_args`: if the first word isn't a known command, `scan` is put in front. That keeps `stack-rot path/` working exactly as in v0.1.
+
+---
+
+## action.yml — the GitHub Action
+
+- A composite action: set up Python, `pip install` stack-rot from the action's own folder (so it doesn't depend on what's on PyPI), restore a per-day cache, run `scripts/action_scan.sh`.
+- The script runs the scan three times (text for the log, JSON for the `report` output, markdown for the job summary). The 2nd and 3rd runs come straight from the cache.
+- **Inputs are passed through environment variables, not pasted into the script.** Pasting `${{ inputs.path }}` into a `run:` block lets a crafted input run shell commands (script injection). Env vars are treated as plain strings.
+- CI runs the action against a clean fixture and a rotten one, and checks the `exit-code` output.
 
 ---
 
@@ -159,10 +217,11 @@ Lookups are normalized per ecosystem: PyPI names by PEP 503, crates.io treats `-
 
 ---
 
-## report.py and report_json.py
+## report.py, report_json.py and report_markdown.py
 
 - `report.py` prints buckets (abandoned → deprecated → stale → unknown), then a healthy count, a skipped count, and the score.
 - `health_score()` lives here and is shared with JSON output. Unknown and skipped don't count. Any problem caps the score at 9.9.
+- `report_markdown.py` prints a table of problems per manifest, for GitHub job summaries and PR comments. Package names link to the evidence.
 - `report_json.py` prints one object with a `manifests` list; each has `path`, `health_score`, and every finding with status, reason, alternatives, evidence, latest version and last publish date. Meant for CI scripts and `jq`.
 
 ---
@@ -170,7 +229,9 @@ Lookups are normalized per ecosystem: PyPI names by PEP 503, crates.io treats `-
 ## cli.py
 
 ```
-stack-rot [PATH] [--no-network] [--format text|json] [--stale-after YEARS] [--ignore NAME]... [--debug]
+stack-rot [scan] [PATH] [--deep] [--check-archived] [--stale-after YEARS] [--format text|json|markdown]
+                        [--ignore NAME]... [--no-network] [--no-cache] [--debug]
+stack-rot why PACKAGE [-e npm|pypi|go|crates] [--no-network] [--format text|json]
 ```
 
 - `PATH` is a file or directory, default is the current directory.
@@ -178,7 +239,7 @@ stack-rot [PATH] [--no-network] [--format text|json] [--stale-after YEARS] [--ig
 - `--ignore` drops a package from the scan (for when you've accepted the risk).
 - `--debug` shows the full traceback instead of a one-line error.
 
-Exit codes: `0` clean, `1` dead or deprecated found, `2` error.
+Exit codes: `0` clean, `1` a direct dependency is dead or deprecated, `2` error. For `why`: `0` found, `2` not found anywhere.
 
 ---
 
@@ -199,7 +260,11 @@ Re-checks every rot-db entry: does the evidence URL still respond, and does the 
 | `test_registries.py` | payload parsing per registry, routing, caching, network failures (uses `httpx.MockTransport`, no real network) |
 | `test_scanner.py` | precedence, normalization, stale, skipped, ordering |
 | `test_rotdb.py` | loading, both schemas, normalization, schema rules on every entry |
-| `test_cli.py` | exit codes, directory scans, JSON output, `--ignore` |
+| `test_cli.py` | exit codes, directory scans, JSON and markdown output, `--ignore` |
+| `test_lockfiles.py` | every lockfile format, merging, version-specific deprecation, `--deep` exit codes |
+| `test_cache.py` | round trip, expiry, failed lookups not cached, corrupt file, reuse across runs |
+| `test_why.py` | curated, multi-ecosystem, Go paths, not found, scan still the default |
+| `test_github.py` | repo URL parsing, archived, renames, rate limit vs refused, scanner rules |
 
 `tests/fixtures/real/` holds manifests downloaded from real projects (Ghost, Strapi, Express, FastAPI, Flask, Django, Poetry, Pipenv, Home Assistant, Kubernetes, Hugo, Prometheus, ripgrep, bat, cargo) for smoke testing with live registries.
 

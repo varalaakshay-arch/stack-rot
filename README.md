@@ -37,6 +37,7 @@ The example above is a real scan of [prometheus/prometheus](https://github.com/p
 - **Abandoned** — community has moved away, even if the registry doesn't say so (e.g. moment, nose, structopt)
 - **Deprecated** — officially marked deprecated by the registry or the maintainers (e.g. request, node-sass, golang/protobuf)
 - **Stale** — optional, with `--stale-after`: no release in N years
+- **Archived** — optional, with `--check-archived`: source repo archived on GitHub and no recent release
 - **Healthy** — everything else
 
 For each problematic dependency, it tells you:
@@ -105,44 +106,108 @@ stack-rot path/to/go.mod
 Options:
 
 ```
---no-network          Use only the curated database, no registry calls
---format json         Machine-readable output for CI and scripts
+--deep                Also scan transitive dependencies from the lockfile
+--check-archived      Also flag packages whose GitHub repo is archived
 --stale-after YEARS   Also flag packages with no release in YEARS years
+--format FORMAT       text (default), json, or markdown
 --ignore NAME         Leave a package out of the scan (repeatable)
+--no-network          Use only the curated database, no registry calls
+--no-cache            Don't use the 24-hour registry cache
 --debug               Show full tracebacks on errors
 ```
 
-In CI, a plain `stack-rot` step fails the build when anything is dead or deprecated. To keep a report as a build artifact:
+Explain one package:
 
 ```
-stack-rot --format json > stack-rot.json
+$ stack-rot why moment
+
+moment (npm)  DEAD
+  Why:          Legacy project in maintenance mode. Still gets security fixes (2.31.0 in September 2026) but no new features.
+  Migrate to:   dayjs, date-fns, luxon
+  Evidence:     https://github.com/moment/moment#readme
+  Verified:     by founder on 2026-11-28 (curated rot-db)
+  Latest:       2.31.0, published 2026-09-15
+  Repository:   https://github.com/moment/moment
 ```
 
-Exit codes:
+`why` checks every ecosystem that has the package. Use `-e npm|pypi|go|crates` to pick one.
 
-- `0` — no abandoned or deprecated dependencies found
+### Transitive dependencies (`--deep`)
+
+Your `package.json` lists the packages you chose. The lockfile lists everything that actually gets installed, usually ten times more. With `--deep`, stack-rot reads the lockfile next to the manifest:
+
+| Manifest | Lockfile |
+|---|---|
+| `package.json` | `package-lock.json`, `npm-shrinkwrap.json` |
+| `pyproject.toml` | `uv.lock`, `poetry.lock` |
+| `Pipfile` | `Pipfile.lock` |
+| `Cargo.toml` | `Cargo.lock` |
+
+`go.mod` already lists every module the build needs (the `// indirect` ones), so Go needs no lockfile.
+
+Because the lockfile gives exact versions, `--deep` also catches a single deprecated or yanked release, like `uuid 3.4.0` or `glob 8.1.0`, even when the latest version of that package is fine.
+
+Transitive problems are reported but don't change the exit code. You can't fix them directly; upgrading the direct dependency that pulls them in usually does.
+
+### Archived repos (`--check-archived`)
+
+Looks up each package's source repo on GitHub. If the repo is archived and there hasn't been a release in a year, the package is flagged as abandoned. A recent release from an archived repo usually means the code moved, so that isn't flagged.
+
+GitHub allows 60 lookups an hour without a token. Set `GITHUB_TOKEN` (or `GH_TOKEN`) for real projects.
+
+### Cache
+
+Registry answers are cached on disk for 24 hours, so a second scan is almost instant. The cache lives in `~/.cache/stack-rot` (Linux), `~/Library/Caches/stack-rot` (macOS) or `%LOCALAPPDATA%\stack-rot\Cache` (Windows). Set `STACK_ROT_CACHE_DIR` to move it, or pass `--no-cache`.
+
+### Exit codes
+
+- `0` — no abandoned or deprecated direct dependencies
 - `1` — problems found (useful for CI)
 - `2` — error reading the manifest
 
-Stale packages are reported but never change the exit code. A library with no release in three years is often just finished, not dead.
+Stale and transitive findings are reported but never change the exit code.
+
+## GitHub Action
+
+```yaml
+- uses: actions/checkout@v4
+- uses: varalaakshay-arch/stack-rot@v0.2.0
+  with:
+    path: .
+    deep: true
+    check-archived: true
+```
+
+The job fails when a direct dependency is dead or deprecated. A markdown report shows up on the run's summary page.
+
+| Input | Default | |
+|---|---|---|
+| `path` | `.` | file or directory to scan |
+| `deep` | `false` | include lockfile dependencies |
+| `check-archived` | `false` | check GitHub repos (uses the job's token) |
+| `stale-after` | | years without a release |
+| `ignore` | | space-separated package names |
+| `fail-on-findings` | `true` | set `false` to only report |
+| `python-version` | `3.12` | |
+
+Outputs: `exit-code` and `report` (path to the JSON report).
 
 ## What's in v0.2
 
 - Python, Go and Rust support alongside npm
+- Lockfile scanning with `--deep`, including single deprecated or yanked versions
 - 46 hand-verified entries in the curated database (13 npm, 13 PyPI, 8 Go, 12 Rust), each with an evidence URL
 - Registry deprecation signals for all four ecosystems
-- Scans a whole directory at once, in parallel
-- `--format json`, `--stale-after`, `--ignore`, `--debug`
+- Optional archived-repo check on GitHub
+- `stack-rot why <package>`
+- GitHub Action, JSON and markdown output, 24-hour cache
 
 ## Roadmap
 
 - **v0.1** — npm ✅
-- **v0.2** — Python, Go, Rust, JSON output, optional stale detection ✅
-- **v0.3** — Repo activity signals (archived repos, last commit), `why <package>` command
-- **v0.4** — Lockfile support (`package-lock.json`, `poetry.lock`, `go.sum`, `Cargo.lock`) for transitive deps
-- **v0.5** — More ecosystems (Maven, RubyGems, Composer)
-- **v0.6** — Community sentiment data from public sources
-- **v0.7** — HTML reports, GitHub Action, pre-commit hook
+- **v0.2** — Python, Go, Rust, lockfiles, archived-repo check, `why`, GitHub Action, cache ✅
+- **Next** — `yarn.lock` and `pnpm-lock.yaml`, more curated entries, pre-commit hook
+- **Later** — More ecosystems (Maven, RubyGems, Composer)
 - **v0.8** — Safe codemods for trivial migrations
 - **v0.9** — Web dashboard and README badges
 - **v1.0** — Stability and sustainability

@@ -15,13 +15,21 @@ All notable changes to stack-rot are documented here. The format is based on [Ke
 - `--format json` for CI and scripts.
 - `--stale-after YEARS` to flag packages with no recent release. Off by default.
 - `--ignore NAME` and `--debug` options.
+- Lockfile scanning with `--deep`: `package-lock.json`, `npm-shrinkwrap.json`, `poetry.lock`, `uv.lock`, `Pipfile.lock`, `Cargo.lock`. Transitive findings are reported but don't fail the build.
+- Version-specific signals: a locked version that was deprecated (npm) or yanked (PyPI, crates.io) is flagged even when the latest version is fine.
+- `stack-rot why <package>` explains one package across every ecosystem that has it.
+- `--check-archived` flags packages whose GitHub repo is archived and that haven't released in a year. Uses `GITHUB_TOKEN` when set.
+- On-disk registry cache (24 hours). `--no-cache` and `STACK_ROT_CACHE_DIR`.
+- `--format markdown` for GitHub job summaries.
+- GitHub Action (`action.yml`).
 - `scripts/check_rotdb.py` to re-verify curated entries against live sources.
 - GitHub Actions CI on Linux and Windows, Python 3.10 to 3.13.
-- Tests grew from 14 to 81.
+- Tests grew from 14 to 136.
 
 ### Changed
 
 - Local, git and workspace dependencies are now `skipped` instead of `unknown`. Ghost's `workspace:*` packages no longer show up as problems.
+- `scan` is now a subcommand, and still the default: `stack-rot [PATH]` works as before.
 - Registry lookups run in parallel (8 at a time). Ghost (212 deps) went from about 25 seconds to about 2.5.
 - `rot-db.json` schema 0.2 groups entries by ecosystem. The 0.1 flat format still loads.
 - `parsers.py` and `registry.py` became the `parsers/` and `registries/` packages, one module per ecosystem.
