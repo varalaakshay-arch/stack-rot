@@ -15,6 +15,7 @@ import httpx
 from stack_rot import __version__
 from stack_rot.registries import crates, golang, npm, pypi
 from stack_rot.registries.base import RegistryInfo
+from stack_rot.registries.cache import DiskCache
 
 REQUEST_TIMEOUT = 10.0
 
@@ -25,13 +26,13 @@ _FETCHERS: dict[str, Callable[[httpx.Client, str], RegistryInfo]] = {
     "crates": crates.fetch,
 }
 
-__all__ = ["OfflineRegistry", "Registry", "RegistryInfo"]
+__all__ = ["DiskCache", "OfflineRegistry", "Registry", "RegistryInfo"]
 
 
 class Registry:
     """One HTTP client, all ecosystems, in-memory cache."""
 
-    def __init__(self, client: httpx.Client | None = None) -> None:
+    def __init__(self, client: httpx.Client | None = None, cache: DiskCache | None = None) -> None:
         self._client = client or httpx.Client(
             timeout=REQUEST_TIMEOUT,
             follow_redirects=True,
@@ -40,12 +41,20 @@ class Registry:
             },
         )
         self._cache: dict[tuple[str, str], RegistryInfo] = {}
+        self._disk = cache
 
     def fetch(self, name: str, ecosystem: str = "npm") -> RegistryInfo:
         key = (ecosystem, name)
-        if key not in self._cache:
-            self._cache[key] = self._fetch_uncached(name, ecosystem)
-        return self._cache[key]
+        if key in self._cache:
+            return self._cache[key]
+
+        info = self._disk.get(ecosystem, name) if self._disk else None
+        if info is None:
+            info = self._fetch_uncached(name, ecosystem)
+            if self._disk:
+                self._disk.put(ecosystem, name, info)
+        self._cache[key] = info
+        return info
 
     def _fetch_uncached(self, name: str, ecosystem: str) -> RegistryInfo:
         fetcher = _FETCHERS.get(ecosystem)
@@ -57,6 +66,8 @@ class Registry:
             return RegistryInfo(name=name)
 
     def close(self) -> None:
+        if self._disk:
+            self._disk.save()
         self._client.close()
 
     def __enter__(self) -> "Registry":

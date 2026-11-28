@@ -25,7 +25,7 @@ from stack_rot.parsers import (
     merge_lockfile,
     parse_manifest,
 )
-from stack_rot.registries import OfflineRegistry, Registry
+from stack_rot.registries import DiskCache, OfflineRegistry, Registry
 from stack_rot.report import render
 from stack_rot.report_json import render_json
 from stack_rot.rotdb import RotDB
@@ -69,6 +69,12 @@ SUPPORTED = "package.json, requirements*.txt, pyproject.toml, Pipfile, go.mod, C
     default=False,
     help="Also scan indirect dependencies from the lockfile (package-lock.json, poetry.lock, uv.lock, Pipfile.lock, Cargo.lock).",
 )
+@click.option(
+    "--no-cache",
+    is_flag=True,
+    default=False,
+    help="Don't read or write the on-disk registry cache (kept for 24 hours).",
+)
 @click.option("--debug", is_flag=True, default=False, help="Show full tracebacks on errors.")
 @click.version_option(package_name="stack-rot", prog_name="stack-rot")
 def main(
@@ -78,6 +84,7 @@ def main(
     stale_after: float | None,
     ignore: tuple[str, ...],
     deep: bool,
+    no_cache: bool,
     debug: bool,
 ) -> None:
     """Scan a project's dependencies for dead, deprecated, or abandoned packages.
@@ -86,7 +93,7 @@ def main(
     package.json, requirements*.txt, pyproject.toml, Pipfile, go.mod, Cargo.toml.
     """
     try:
-        code = _run(path, no_network, output_format, stale_after, set(ignore), deep)
+        code = _run(path, no_network, output_format, stale_after, set(ignore), deep, not no_cache)
     except ManifestError as exc:
         click.echo(f"error: {exc}", err=True)
         code = 2
@@ -105,6 +112,7 @@ def _run(
     stale_after: float | None,
     ignore: set[str],
     deep: bool = False,
+    use_cache: bool = True,
 ) -> int:
     manifests = _resolve_manifests(path or Path.cwd())
     if not manifests:
@@ -115,7 +123,10 @@ def _run(
     rotdb = RotDB.load_default()
     results: list[tuple[Path, list[Finding]]] = []
 
-    registry = OfflineRegistry() if no_network else Registry()
+    if no_network:
+        registry = OfflineRegistry()
+    else:
+        registry = Registry(cache=DiskCache() if use_cache else None)
     with registry as reg:
         for manifest in manifests:
             deps = parse_manifest(manifest)
