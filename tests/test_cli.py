@@ -83,3 +83,17 @@ def test_rust_fixture_finds_rustsec_entries() -> None:
     assert statuses["serde_yaml"] == "deprecated"
     assert statuses["atty"] == "dead"
     assert statuses["local-crate"] == "skipped"
+
+
+def test_markdown_output() -> None:
+    result = _run("--format", "markdown", str(FIXTURES / "sample-package.json"))
+    assert result.output.startswith("## stack-rot report")
+    assert "| Package | Version | Status | Why | Migrate to |" in result.output
+    assert "[moment](https://" in result.output
+    assert "dayjs" in result.output
+
+
+def test_markdown_clean_project(tmp_path: Path) -> None:
+    (tmp_path / "package.json").write_text('{"dependencies": {"express": "^4"}}')
+    result = _run("--format", "markdown", str(tmp_path))
+    assert "No abandoned or deprecated dependencies found" in result.output

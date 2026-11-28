@@ -19,3 +19,21 @@ jobs:
       - run: uv run --python ${{ matrix.python }} pytest -q
       - run: uv run --python ${{ matrix.python }} stack-rot --no-network tests/fixtures/real/ghost.json || test $? -eq 1
         shell: bash
+
+  action:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Scan a clean project
+        uses: ./
+        with:
+          path: tests/fixtures/real/ripgrep-cargo.toml
+      - name: Scan a project with rot, without failing
+        id: rot
+        uses: ./
+        with:
+          path: tests/fixtures/sample-package.json
+          fail-on-findings: "false"
+      - name: Check the rot was found
+        shell: bash
+        run: test "${{ steps.rot.outputs.exit-code }}" = "1"

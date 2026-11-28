@@ -29,6 +29,7 @@ from stack_rot.parsers import (
 from stack_rot.registries import DiskCache, OfflineRegistry, Registry
 from stack_rot.report import render
 from stack_rot.report_json import render_json
+from stack_rot.report_markdown import render_markdown
 from stack_rot.rotdb import RotDB
 from stack_rot.scanner import Finding, scan
 from stack_rot.why import ECOSYSTEMS, explain, render_why
@@ -65,10 +66,10 @@ def main() -> None:
 @click.option(
     "--format",
     "output_format",
-    type=click.Choice(["text", "json"]),
+    type=click.Choice(["text", "json", "markdown"]),
     default="text",
     show_default=True,
-    help="Output format.",
+    help="Output format. markdown is meant for GitHub job summaries and PR comments.",
 )
 @click.option(
     "--stale-after",
@@ -191,6 +192,8 @@ def _run(
 
     if output_format == "json":
         click.echo(render_json(results))
+    elif output_format == "markdown":
+        click.echo(render_markdown(results))
     else:
         for manifest, findings in results:
             render(manifest, findings, offline=no_network)
