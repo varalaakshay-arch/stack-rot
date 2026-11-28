@@ -47,7 +47,7 @@ class DiskCache:
     def get(self, ecosystem: str, name: str) -> RegistryInfo | None:
         with self._lock:
             entry = self._entries.get(f"{ecosystem}:{name}")
-        if not entry or time.time() - entry.get("saved_at", 0) > self.ttl:
+        if not entry or time.time() - entry.get("saved_at", 0) >= self.ttl:
             return None
         if "info" not in entry:
             return None
@@ -68,7 +68,7 @@ class DiskCache:
         """Plain dict entries, for things that aren't RegistryInfo (e.g. GitHub repo data)."""
         with self._lock:
             entry = self._entries.get(f"{kind}:{key}")
-        if not entry or time.time() - entry.get("saved_at", 0) > self.ttl:
+        if not entry or time.time() - entry.get("saved_at", 0) >= self.ttl:
             return None
         raw = entry.get("raw")
         return raw if isinstance(raw, dict) else None
@@ -83,7 +83,7 @@ class DiskCache:
             if not self._dirty:
                 return
             now = time.time()
-            fresh = {k: v for k, v in self._entries.items() if now - v.get("saved_at", 0) <= self.ttl}
+            fresh = {k: v for k, v in self._entries.items() if now - v.get("saved_at", 0) < self.ttl}
             try:
                 self.path.parent.mkdir(parents=True, exist_ok=True)
                 tmp = self.path.with_suffix(".tmp")
