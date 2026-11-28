@@ -8,6 +8,7 @@ Usage:
     stack-rot --format json           # machine-readable output for CI
     stack-rot --stale-after 3         # also flag packages with no release in 3 years
     stack-rot --deep                  # also scan everything in the lockfile
+    stack-rot why moment              # explain the verdict for one package
 """
 
 from __future__ import annotations
@@ -30,11 +31,30 @@ from stack_rot.report import render
 from stack_rot.report_json import render_json
 from stack_rot.rotdb import RotDB
 from stack_rot.scanner import Finding, scan
+from stack_rot.why import ECOSYSTEMS, explain, render_why
 
 SUPPORTED = "package.json, requirements*.txt, pyproject.toml, Pipfile, go.mod, Cargo.toml"
 
 
-@click.command()
+class _DefaultToScan(click.Group):
+    """Makes "scan" the default command, so `stack-rot path` keeps working."""
+
+    def parse_args(self, ctx: click.Context, args: list[str]) -> list[str]:
+        if not args or (args[0] not in self.commands and args[0] not in ("--help", "-h", "--version")):
+            args = ["scan", *args]
+        return super().parse_args(ctx, args)
+
+
+@click.group(cls=_DefaultToScan, context_settings={"help_option_names": ["-h", "--help"]})
+@click.version_option(package_name="stack-rot", prog_name="stack-rot")
+def main() -> None:
+    """Find dead, deprecated and abandoned dependencies.
+
+    Running `stack-rot [PATH]` is the same as `stack-rot scan [PATH]`.
+    """
+
+
+@main.command("scan")
 @click.argument("path", type=click.Path(path_type=Path), required=False)
 @click.option(
     "--no-network",
@@ -76,8 +96,7 @@ SUPPORTED = "package.json, requirements*.txt, pyproject.toml, Pipfile, go.mod, C
     help="Don't read or write the on-disk registry cache (kept for 24 hours).",
 )
 @click.option("--debug", is_flag=True, default=False, help="Show full tracebacks on errors.")
-@click.version_option(package_name="stack-rot", prog_name="stack-rot")
-def main(
+def scan_command(
     path: Path | None,
     no_network: bool,
     output_format: str,
@@ -103,6 +122,38 @@ def main(
         click.echo(f"error: {exc} (run with --debug for details)", err=True)
         code = 2
     sys.exit(code)
+
+
+@main.command("why")
+@click.argument("package")
+@click.option(
+    "-e",
+    "--ecosystem",
+    type=click.Choice(ECOSYSTEMS),
+    default=None,
+    help="Which registry to look in. Default: every one that has the package.",
+)
+@click.option("--no-network", is_flag=True, default=False, help="Only check the curated rot-db.")
+@click.option(
+    "--format",
+    "output_format",
+    type=click.Choice(["text", "json"]),
+    default="text",
+    show_default=True,
+)
+def why_command(package: str, ecosystem: str | None, no_network: bool, output_format: str) -> None:
+    """Explain the verdict for one PACKAGE: status, reason, evidence, alternatives."""
+    registry = OfflineRegistry() if no_network else Registry(cache=DiskCache())
+    with registry as reg:
+        answers = explain(package, ecosystem, RotDB.load_default(), reg, offline=no_network)
+
+    if output_format == "json":
+        import json
+
+        click.echo(json.dumps(answers, indent=2))
+    else:
+        render_why(package, answers)
+    sys.exit(0 if answers else 2)
 
 
 def _run(
