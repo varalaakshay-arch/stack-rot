@@ -129,7 +129,7 @@ For each dependency, in this order:
 
 **Why stale is opt-in:** I tested `--stale-after 3` on Express and got 11 "stale" packages out of 44. Most of them are small, finished libraries that just don't need releases. That's exactly the gulp/grunt mistake from day 1 at scale. So stale is a hint you ask for, not a default verdict, and it doesn't fail the build.
 
-**Concurrency:** `scan()` uses a `ThreadPoolExecutor` with 8 workers. Network calls are I/O-bound, so threads help even with the GIL. Ghost (212 deps) went from ~15s to ~3s. `pool.map` keeps results in input order.
+**Concurrency:** `scan()` uses a `ThreadPoolExecutor` with 8 workers. Network calls are I/O-bound, so threads help even with the GIL. Ghost (212 deps): about 25s one at a time, about 2.5s with 8 threads. `pool.map` keeps results in input order.
 
 ---
 

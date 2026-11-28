@@ -22,7 +22,7 @@ All notable changes to stack-rot are documented here. The format is based on [Ke
 ### Changed
 
 - Local, git and workspace dependencies are now `skipped` instead of `unknown`. Ghost's `workspace:*` packages no longer show up as problems.
-- Registry lookups run in parallel (8 at a time). Ghost (212 deps) scans in about 3 seconds.
+- Registry lookups run in parallel (8 at a time). Ghost (212 deps) went from about 25 seconds to about 2.5.
 - `rot-db.json` schema 0.2 groups entries by ecosystem. The 0.1 flat format still loads.
 - `parsers.py` and `registry.py` became the `parsers/` and `registries/` packages, one module per ecosystem.
 - `moment` entry reworded: it shipped a security release (2.31.0) in September 2026 but is still in maintenance mode.
